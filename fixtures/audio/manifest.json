@@ -1,0 +1,61 @@
+{
+  "generatedAt": "2026-12-05T18:17:59.578Z",
+  "fixtures": [
+    {
+      "file": "C:\\Users\\gagan\\Desktop\\gagan-reel-engine\\fixtures\\audio\\vo-1.wav",
+      "codec": "pcm_s16le",
+      "sampleRate": 48000,
+      "channels": 1,
+      "durationSec": 4.5,
+      "sizeBytes": 432078
+    },
+    {
+      "file": "C:\\Users\\gagan\\Desktop\\gagan-reel-engine\\fixtures\\audio\\vo-2.wav",
+      "codec": "pcm_s16le",
+      "sampleRate": 48000,
+      "channels": 1,
+      "durationSec": 3,
+      "sizeBytes": 288078
+    },
+    {
+      "file": "C:\\Users\\gagan\\Desktop\\gagan-reel-engine\\fixtures\\audio\\music-bed.mp3",
+      "codec": "mp3",
+      "sampleRate": 44100,
+      "channels": 2,
+      "durationSec": 15,
+      "sizeBytes": 361786
+    },
+    {
+      "file": "C:\\Users\\gagan\\Desktop\\gagan-reel-engine\\fixtures\\audio\\sfx-1-pop.wav",
+      "codec": "pcm_s16le",
+      "sampleRate": 48000,
+      "channels": 1,
+      "durationSec": 0.25,
+      "sizeBytes": 24078
+    },
+    {
+      "file": "C:\\Users\\gagan\\Desktop\\gagan-reel-engine\\fixtures\\audio\\sfx-2-riser.wav",
+      "codec": "pcm_s16le",
+      "sampleRate": 48000,
+      "channels": 1,
+      "durationSec": 0.45,
+      "sizeBytes": 43278
+    },
+    {
+      "file": "C:\\Users\\gagan\\Desktop\\gagan-reel-engine\\fixtures\\audio\\sfx-3-impact.wav",
+      "codec": "pcm_s16le",
+      "sampleRate": 48000,
+      "channels": 1,
+      "durationSec": 0.4,
+      "sizeBytes": 38478
+    },
+    {
+      "file": "C:\\Users\\gagan\\Desktop\\gagan-reel-engine\\fixtures\\audio\\sync-beep-1khz.wav",
+      "codec": "pcm_s16le",
+      "sampleRate": 48000,
+      "channels": 1,
+      "durationSec": 0.04,
+      "sizeBytes": 3918
+    }
+  ]
+}

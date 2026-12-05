@@ -1,0 +1,13 @@
+{
+  "id": "hinglish-local-pipeline",
+  "language": "hi",
+  "title": "Local Reel Engine Pipeline (Hinglish)",
+  "targetDurationSec": 25,
+  "audioStatus": "missing_user_recording",
+  "audioCandidates": [
+    "fixtures/speech/hinglish-local-pipeline/audio.wav",
+    "fixtures/speech/hinglish-local-pipeline/audio.mp3"
+  ],
+  "glossary": ["Creator OS", "Remotion", "FFmpeg", "SQLite", "LUFS", "Whisper", "int8", "API"],
+  "notes": "Requires real ~25s Hinglish voice recording (WAV or MP3) mixing Hindi phrasing with English technical terms."
+}

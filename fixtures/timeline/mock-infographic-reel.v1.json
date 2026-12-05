@@ -1,0 +1,364 @@
+{
+  "specId": "mock-local-first-reel-001",
+  "specVersion": "0.1.0-spike",
+  "title": "Why Local-First Video Pipelines Beat Cloud Renders",
+  "outputProfile": {
+    "width": 1080,
+    "height": 1920,
+    "fps": { "numerator": 30, "denominator": 1 },
+    "audioSampleRate": 48000
+  },
+  "timingOrigin": "synthetic_mock_fixture",
+  "language": "en",
+  "glossary": ["Creator OS", "Remotion", "FFmpeg", "LUFS", "FPS"],
+  "assets": [
+    {
+      "id": "asset-vo-part1",
+      "kind": "audio",
+      "relativePath": "fixtures/timeline/mock/vo-part1.wav",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "durationMs": 12000,
+      "sampleRate": 48000
+    },
+    {
+      "id": "asset-vo-part2",
+      "kind": "audio",
+      "relativePath": "fixtures/timeline/mock/vo-part2.wav",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "durationMs": 8000,
+      "sampleRate": 48000
+    },
+    {
+      "id": "asset-music-01",
+      "kind": "audio",
+      "relativePath": "fixtures/timeline/mock/music-bed.mp3",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "durationMs": 30000,
+      "sampleRate": 44100
+    },
+    {
+      "id": "asset-sfx-pop",
+      "kind": "audio",
+      "relativePath": "fixtures/timeline/mock/sfx-pop.wav",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "durationMs": 250,
+      "sampleRate": 48000
+    },
+    {
+      "id": "asset-sfx-riser",
+      "kind": "audio",
+      "relativePath": "fixtures/timeline/mock/sfx-riser.wav",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "durationMs": 650,
+      "sampleRate": 48000
+    }
+  ],
+  "scriptSections": [
+    {
+      "id": "sec-01",
+      "order": 1,
+      "role": "hook",
+      "text": "Most creators wait twenty minutes for cloud video renders. You don't have to."
+    },
+    {
+      "id": "sec-02",
+      "order": 2,
+      "role": "explanation",
+      "text": "Here is how a local engine works: first, validate every asset; next, render crisp infographics at 30 FPS; finally, master audio to minus 14 LUFS."
+    },
+    {
+      "id": "sec-03",
+      "order": 3,
+      "role": "comparison_left",
+      "text": "Cloud pipelines charge monthly credits and add upload delays."
+    },
+    {
+      "id": "sec-04",
+      "order": 4,
+      "role": "comparison_right",
+      "text": "Local rendering runs offline in 18 seconds with zero recurring fees."
+    },
+    {
+      "id": "sec-05",
+      "order": 5,
+      "role": "cta",
+      "text": "Save this workflow and test the Stage 0 pipeline today."
+    }
+  ],
+  "segments": [
+    {
+      "id": "seg-01",
+      "order": 1,
+      "mode": "text_card",
+      "purpose": "hook",
+      "scriptSectionId": "sec-01",
+      "estimatedDurationMs": 3200,
+      "visualDirection": "Bold hook headline comparing 20m cloud wait vs instant local control"
+    },
+    {
+      "id": "seg-02",
+      "order": 2,
+      "mode": "voice_over",
+      "purpose": "explanation_and_stats",
+      "scriptSectionId": "sec-02",
+      "estimatedDurationMs": 7200,
+      "visualDirection": "Three rapid beats: pipeline context, 30 FPS infographic stat, -14 LUFS audio detail"
+    },
+    {
+      "id": "seg-03",
+      "order": 3,
+      "mode": "text_card",
+      "purpose": "comparison_cloud",
+      "scriptSectionId": "sec-03",
+      "estimatedDurationMs": 2500,
+      "visualDirection": "Left side of comparison: cloud credits and upload lag"
+    },
+    {
+      "id": "seg-04",
+      "order": 4,
+      "mode": "text_card",
+      "purpose": "comparison_local",
+      "scriptSectionId": "sec-04",
+      "estimatedDurationMs": 3200,
+      "visualDirection": "Right side of comparison: local 18s offline render"
+    },
+    {
+      "id": "seg-05",
+      "order": 5,
+      "mode": "text_card",
+      "purpose": "conclusion_cta",
+      "scriptSectionId": "sec-05",
+      "estimatedDurationMs": 1700,
+      "visualDirection": "Clean neutral closing card with action prompt"
+    }
+  ],
+  "sceneBlueprints": [
+    {
+      "id": "bp-01-hook",
+      "order": 1,
+      "sceneType": "hook_headline",
+      "sourceSegmentIds": ["seg-01"],
+      "sourceScriptSectionIds": ["sec-01"],
+      "durationMs": 3200,
+      "params": {
+        "kicker": "LOCAL VIDEO ENGINE",
+        "headline": "Skip the 20-Minute Cloud Queue",
+        "accentPhrase": "Cloud Queue"
+      }
+    },
+    {
+      "id": "bp-02a-context",
+      "order": 2,
+      "sceneType": "context_title",
+      "sourceSegmentIds": ["seg-02"],
+      "sourceScriptSectionIds": ["sec-02"],
+      "durationMs": 2400,
+      "params": {
+        "stepNumber": "01",
+        "title": "Validate Every Asset",
+        "subtitle": "SHA-256 & FFprobe on ingest"
+      }
+    },
+    {
+      "id": "bp-02b-stat",
+      "order": 3,
+      "sceneType": "animated_stat",
+      "sourceSegmentIds": ["seg-02"],
+      "sourceScriptSectionIds": ["sec-02"],
+      "durationMs": 2500,
+      "params": {
+        "metricValue": 30,
+        "metricUnit": "FPS",
+        "label": "1080×1920 Frame-Exact Infographics"
+      }
+    },
+    {
+      "id": "bp-02c-detail",
+      "order": 4,
+      "sceneType": "detail_callout",
+      "sourceSegmentIds": ["seg-02"],
+      "sourceScriptSectionIds": ["sec-02"],
+      "durationMs": 3000,
+      "params": {
+        "badge": "AUDIO MASTER",
+        "value": "-14 LUFS",
+        "note": "700ms pause gap before comparison"
+      }
+    },
+    {
+      "id": "bp-03-comparison",
+      "order": 5,
+      "sceneType": "comparison_split",
+      "sourceSegmentIds": ["seg-03", "seg-04"],
+      "sourceScriptSectionIds": ["sec-03", "sec-04"],
+      "durationMs": 5700,
+      "params": {
+        "leftTitle": "Cloud Render",
+        "leftBullets": ["Monthly credits", "Upload delays"],
+        "rightTitle": "Local Engine",
+        "rightBullets": ["18s offline render", "Zero recurring fees"]
+      }
+    },
+    {
+      "id": "bp-04-cta",
+      "order": 6,
+      "sceneType": "closing_cta",
+      "sourceSegmentIds": ["seg-05"],
+      "sourceScriptSectionIds": ["sec-05"],
+      "durationMs": 1700,
+      "params": {
+        "badge": "STAGE 0 VERIFIED",
+        "headline": "Test the Local Pipeline Today"
+      }
+    }
+  ],
+  "syntheticWordTimings": [
+    { "start": 0.08, "end": 0.30, "word": "Most", "confidence": 0.98 },
+    { "start": 0.31, "end": 0.68, "word": "creators", "confidence": 0.97 },
+    { "start": 0.70, "end": 0.92, "word": "wait", "confidence": 0.99 },
+    { "start": 0.94, "end": 1.24, "word": "twenty", "confidence": 0.96 },
+    { "start": 1.25, "end": 1.56, "word": "minutes", "confidence": 0.98 },
+    { "start": 1.58, "end": 1.72, "word": "for", "confidence": 0.99 },
+    { "start": 1.73, "end": 1.98, "word": "cloud", "confidence": 0.95 },
+    { "start": 2.00, "end": 2.24, "word": "video", "confidence": 0.98 },
+    { "start": 2.25, "end": 2.55, "word": "renders", "confidence": 0.97 },
+    { "start": 2.62, "end": 2.78, "word": "You", "confidence": 0.99 },
+    { "start": 2.79, "end": 2.95, "word": "dont", "confidence": 0.91 },
+    { "start": 2.96, "end": 3.08, "word": "have", "confidence": 0.99 },
+    { "start": 3.09, "end": 3.19, "word": "to", "confidence": 0.99 },
+
+    { "start": 3.25, "end": 3.45, "word": "Here", "confidence": 0.98 },
+    { "start": 3.46, "end": 3.58, "word": "is", "confidence": 0.99 },
+    { "start": 3.59, "end": 3.74, "word": "how", "confidence": 0.99 },
+    { "start": 3.75, "end": 3.83, "word": "a", "confidence": 0.99 },
+    { "start": 3.84, "end": 4.10, "word": "local", "confidence": 0.98 },
+    { "start": 4.12, "end": 4.42, "word": "engine", "confidence": 0.97 },
+    { "start": 4.43, "end": 4.72, "word": "works", "confidence": 0.97 },
+    { "start": 4.76, "end": 5.02, "word": "first", "confidence": 0.98 },
+    { "start": 5.04, "end": 5.38, "word": "validate", "confidence": 0.96 },
+    { "start": 5.39, "end": 5.62, "word": "every", "confidence": 0.98 },
+    { "start": 5.63, "end": 5.95, "word": "asset", "confidence": 0.97 },
+    { "start": 6.02, "end": 6.26, "word": "next", "confidence": 0.99 },
+    { "start": 6.28, "end": 6.56, "word": "render", "confidence": 0.98 },
+    { "start": 6.57, "end": 6.84, "word": "crisp", "confidence": 0.95 },
+    { "start": 6.85, "end": 7.36, "word": "infographics", "confidence": 0.94 },
+    { "start": 7.38, "end": 7.50, "word": "at", "confidence": 0.99 },
+    { "start": 7.51, "end": 7.72, "word": "30", "confidence": 0.99 },
+    { "start": 7.73, "end": 8.05, "word": "FPS", "confidence": 0.96 },
+    { "start": 8.12, "end": 8.46, "word": "finally", "confidence": 0.98 },
+    { "start": 8.48, "end": 8.82, "word": "master", "confidence": 0.98 },
+    { "start": 8.84, "end": 9.16, "word": "audio", "confidence": 0.98 },
+    { "start": 9.18, "end": 9.30, "word": "to", "confidence": 0.99 },
+    { "start": 9.31, "end": 9.62, "word": "minus", "confidence": 0.97 },
+    { "start": 9.64, "end": 9.88, "word": "14", "confidence": 0.99 },
+    { "start": 9.90, "end": 10.35, "word": "LUFS", "confidence": 0.93 },
+
+    { "start": 11.12, "end": 11.42, "word": "Cloud", "confidence": 0.98 },
+    { "start": 11.44, "end": 11.88, "word": "pipelines", "confidence": 0.96 },
+    { "start": 11.90, "end": 12.18, "word": "charge", "confidence": 0.97 },
+    { "start": 12.20, "end": 12.56, "word": "monthly", "confidence": 0.97 },
+    { "start": 12.58, "end": 12.92, "word": "credits", "confidence": 0.98 },
+    { "start": 12.94, "end": 13.06, "word": "and", "confidence": 0.99 },
+    { "start": 13.07, "end": 13.22, "word": "add", "confidence": 0.98 },
+    { "start": 13.23, "end": 13.50, "word": "upload", "confidence": 0.97 },
+    { "start": 13.51, "end": 13.78, "word": "delays", "confidence": 0.97 },
+
+    { "start": 13.84, "end": 14.12, "word": "Local", "confidence": 0.99 },
+    { "start": 14.14, "end": 14.56, "word": "rendering", "confidence": 0.97 },
+    { "start": 14.58, "end": 14.78, "word": "runs", "confidence": 0.98 },
+    { "start": 14.80, "end": 15.14, "word": "offline", "confidence": 0.97 },
+    { "start": 15.16, "end": 15.28, "word": "in", "confidence": 0.99 },
+    { "start": 15.29, "end": 15.48, "word": "18", "confidence": 0.99 },
+    { "start": 15.50, "end": 15.82, "word": "seconds", "confidence": 0.98 },
+    { "start": 15.84, "end": 15.96, "word": "with", "confidence": 0.99 },
+    { "start": 15.97, "end": 16.16, "word": "zero", "confidence": 0.98 },
+    { "start": 16.17, "end": 16.52, "word": "recurring", "confidence": 0.96 },
+    { "start": 16.54, "end": 16.78, "word": "fees", "confidence": 0.98 },
+
+    { "start": 16.84, "end": 17.04, "word": "Save", "confidence": 0.99 },
+    { "start": 17.05, "end": 17.20, "word": "this", "confidence": 0.99 },
+    { "start": 17.21, "end": 17.50, "word": "workflow", "confidence": 0.97 },
+    { "start": 17.51, "end": 17.64, "word": "and", "confidence": 0.99 },
+    { "start": 17.65, "end": 17.80, "word": "test", "confidence": 0.99 },
+    { "start": 17.81, "end": 17.90, "word": "the", "confidence": 0.99 },
+    { "start": 17.91, "end": 18.08, "word": "Stage", "confidence": 0.97 },
+    { "start": 18.09, "end": 18.18, "word": "0", "confidence": 0.99 },
+    { "start": 18.19, "end": 18.34, "word": "pipeline", "confidence": 0.97 },
+    { "start": 18.35, "end": 18.48, "word": "today", "confidence": 0.98 }
+  ],
+  "audioClips": [
+    {
+      "id": "vo-main-a",
+      "assetId": "asset-vo-part1",
+      "role": "vo",
+      "startMs": 0,
+      "trimStartMs": 250,
+      "durationMs": 10400,
+      "volume": 1.0,
+      "fadeInMs": 20,
+      "fadeOutMs": 30,
+      "muted": false
+    },
+    {
+      "id": "vo-main-b",
+      "assetId": "asset-vo-part2",
+      "role": "vo",
+      "startMs": 11100,
+      "trimStartMs": 0,
+      "durationMs": 7400,
+      "volume": 1.0,
+      "fadeInMs": 20,
+      "fadeOutMs": 40,
+      "muted": false
+    },
+    {
+      "id": "music-bed",
+      "assetId": "asset-music-01",
+      "role": "music",
+      "startMs": 0,
+      "trimStartMs": 0,
+      "durationMs": 18500,
+      "volume": 0.22,
+      "fadeInMs": 400,
+      "fadeOutMs": 800,
+      "muted": false,
+      "ducking": { "enabled": true, "duckVolume": 0.08, "normalVolume": 0.22 }
+    },
+    {
+      "id": "sfx-hook",
+      "assetId": "asset-sfx-pop",
+      "role": "sfx",
+      "startMs": 120,
+      "trimStartMs": 0,
+      "durationMs": 250,
+      "volume": 0.45,
+      "fadeInMs": 0,
+      "fadeOutMs": 0,
+      "muted": false
+    },
+    {
+      "id": "sfx-transition",
+      "assetId": "asset-sfx-riser",
+      "role": "sfx",
+      "startMs": 10650,
+      "trimStartMs": 0,
+      "durationMs": 650,
+      "volume": 0.4,
+      "fadeInMs": 50,
+      "fadeOutMs": 50,
+      "muted": false
+    },
+    {
+      "id": "sfx-muted",
+      "assetId": "asset-sfx-pop",
+      "role": "sfx",
+      "startMs": 5000,
+      "trimStartMs": 0,
+      "durationMs": 250,
+      "volume": 0.5,
+      "fadeInMs": 0,
+      "fadeOutMs": 0,
+      "muted": true
+    }
+  ]
+}

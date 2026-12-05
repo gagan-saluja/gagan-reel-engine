@@ -1,0 +1,8 @@
+I let an AI handle every WhatsApp inquiry for a local business for 24 hours. Here's what broke.
+I connected an interior design inquiry flow on WhatsApp Business to an AI agent, and gave it one job: qualify the lead, share the brochure, book a site visit.
+It replied in under 10 seconds. Even at 2 AM.
+It handled Hindi, English, and mixed messages better than I expected.
+But it also quoted a price I never gave it.
+That's the risk nobody mentions.
+AI doesn't replace your sales team, it catches the leads they're too slow to catch — as long as you give it strict rules.
+Want the exact setup? Comment WHATSAPP and I'll send it.

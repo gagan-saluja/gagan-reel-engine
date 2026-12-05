@@ -1,0 +1,15 @@
+{
+  "id": "en-whatsapp-agent",
+  "language": "en",
+  "title": "WhatsApp AI Agent — 24-Hour Experiment",
+  "targetDurationSec": 35.46,
+  "audioStatus": "available_local_tmp",
+  "audioCandidates": [
+    "fixtures/speech/en-whatsapp-agent/audio.wav",
+    "fixtures/speech/en-whatsapp-agent/audio.mp3",
+    "tmp/speech/en-whatsapp-agent.wav",
+    "tmp/speech/en-whatsapp-agent.mp3"
+  ],
+  "glossary": ["WhatsApp", "WhatsApp Business", "AI", "Hindi", "English", "WHATSAPP"],
+  "notes": "Real 35.46s English creator narration extracted read-only from reference asset."
+}

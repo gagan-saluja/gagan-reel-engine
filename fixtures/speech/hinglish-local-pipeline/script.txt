@@ -1,0 +1,4 @@
+Humne apna local reel engine bilkul scratch se design kiya hai, taaki har video Creator OS se seedha render ho sake.
+Is pipeline mein Remotion frames render karta hai, FFmpeg audio ko minus 14 LUFS par master karta hai, aur SQLite har job ka status track karta hai.
+Sabse bada fayda yeh hai ki aapko kisi cloud API ya heavy GPU par depend nahi rehna padta.
+Bas clean narration record karo, script align karo, aur 30 FPS vertical reel ready hai.

@@ -1,0 +1,13 @@
+{
+  "id": "hi-ai-workflow",
+  "language": "hi",
+  "title": "लोकल एआई वीडियो पाइपलाइन",
+  "targetDurationSec": 25,
+  "audioStatus": "missing_user_recording",
+  "audioCandidates": [
+    "fixtures/speech/hi-ai-workflow/audio.wav",
+    "fixtures/speech/hi-ai-workflow/audio.mp3"
+  ],
+  "glossary": ["एआई", "स्क्रिप्ट", "ऑडियो"],
+  "notes": "Requires real ~25s Hindi voice recording (WAV or MP3) from user before running Hindi ASR benchmarks."
+}

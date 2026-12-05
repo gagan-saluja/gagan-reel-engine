@@ -1,0 +1,5 @@
+# Isolated Python 3.12 dependencies for Faster-Whisper Spike C2
+# Pin av<16 because faster-whisper 1.2.1 passes metadata_errors="ignore" to av.open(),
+# which was removed in PyAV 19.x.
+faster-whisper>=1.1.0,<2.0.0
+av>=11,<16

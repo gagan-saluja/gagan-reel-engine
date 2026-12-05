@@ -1,0 +1,45 @@
+{
+  "name": "gagan-reel-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first media production engine — Stage 0 feasibility spikes",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:core": "tsx --test tests/core/*.test.ts tests/contracts/*.test.ts",
+    "test:db": "tsx --test tests/db/*.test.ts",
+    "test:assets": "tsx --test tests/assets/*.test.ts",
+    "studio:spike": "remotion studio spikes/remotion/src/index.ts --public-dir=spikes/remotion/public",
+    "spike:studio": "tsx spikes/remotion/verify-studio.ts",
+    "spike:remotion": "tsx spikes/remotion/render-spike.ts",
+    "spike:ffmpeg": "tsx spikes/ffmpeg/verify-ffmpeg.ts",
+    "spike:speech": "tsx spikes/speech/benchmark.ts",
+    "test:speech": "tsx --test spikes/speech/*.test.ts",
+    "test:audio": "tsx --test spikes/audio/*.test.ts",
+    "test:timeline": "tsx --test spikes/timeline/*.test.ts",
+    "spike:audio:mix": "tsx spikes/audio/verify-mixing.ts",
+    "spike:audio:sync": "tsx spikes/audio/verify-av-sync.ts",
+    "spike:timeline": "tsx spikes/timeline/run-spike.ts",
+    "demo:integrated": "tsx spikes/remotion/render-integrated-demo.ts"
+  },
+  "dependencies": {
+    "@fontsource/plus-jakarta-sans": "5.3.0",
+    "@remotion/bundler": "4.0.501",
+    "@remotion/cli": "4.0.501",
+    "@remotion/fonts": "4.0.501",
+    "@remotion/player": "4.0.501",
+    "@remotion/renderer": "4.0.501",
+    "@remotion/transitions": "4.0.501",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.501",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "tsx": "4.19.3",
+    "typescript": "5.8.2"
+  }
+}

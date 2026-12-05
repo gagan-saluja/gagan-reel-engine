@@ -1,0 +1,37 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.remotion/
+*.tsbuildinfo
+
+# Python virtual environments & caches
+.venv/
+__pycache__/
+*.pyc
+
+# Generated media, renders, and temporary spike artifacts
+out/
+tmp/
+*.mp4
+*.mov
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.png
+*.jpg
+*.jpeg
+*.webp
+
+# Keep small checked-in documentation/fixture configs if explicitly tracked later
+!fixtures/**/*.json
+!fixtures/**/*.txt
+
+# Environment & OS files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
