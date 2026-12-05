@@ -128,19 +128,31 @@ test("1. Database setup resolves ENGINE_DATA_DIR, enables WAL + FK pragmas, and 
       assert.equal(manager.info.busyTimeoutMs, 5000);
 
       const firstRun = runMigrations(manager.connection);
-      assert.deepEqual(firstRun.applied, ["001_initial_engine_state.sql"]);
+      assert.deepEqual(firstRun.applied, [
+        "001_initial_engine_state.sql",
+        "002_stage2_style_snapshots.sql",
+        "003_stage2_hardening.sql",
+      ]);
       assert.deepEqual(firstRun.alreadyApplied, []);
-      assert.equal(firstRun.currentVersion, "001_initial_engine_state.sql");
+      assert.equal(firstRun.currentVersion, "003_stage2_hardening.sql");
 
       // Repeated startup / idempotent re-run recognizes migration cleanly
       const secondRun = runMigrations(manager.connection);
       assert.deepEqual(secondRun.applied, []);
-      assert.deepEqual(secondRun.alreadyApplied, ["001_initial_engine_state.sql"]);
+      assert.deepEqual(secondRun.alreadyApplied, [
+        "001_initial_engine_state.sql",
+        "002_stage2_style_snapshots.sql",
+        "003_stage2_hardening.sql",
+      ]);
 
       const recorded = listAppliedMigrations(manager.connection);
-      assert.equal(recorded.length, 1);
+      assert.equal(recorded.length, 3);
       assert.equal(recorded[0]!.version, "001_initial_engine_state.sql");
       assert.equal(recorded[0]!.checksumSha256.length, 64);
+      assert.equal(recorded[1]!.version, "002_stage2_style_snapshots.sql");
+      assert.equal(recorded[1]!.checksumSha256.length, 64);
+      assert.equal(recorded[2]!.version, "003_stage2_hardening.sql");
+      assert.equal(recorded[2]!.checksumSha256.length, 64);
     } finally {
       manager.close();
     }
@@ -425,12 +437,19 @@ test("6. Reopen preserves existing records across migrations, runs multi-file mi
     m1.close();
 
     const m2 = new ManagedEngineDatabase({ dbPath: dbFile });
-    const rerun = runMigrations(m2.connection);
-    assert.deepEqual(rerun.applied, []);
-    assert.deepEqual(rerun.alreadyApplied, ["001_initial_engine_state.sql"]);
-    const reloaded = createEngineRepositories(m2.connection).projects.getProjectById(proj.id);
-    assert.equal(reloaded?.title, "Persisted Project");
-    m2.close();
+    try {
+      const rerun = runMigrations(m2.connection);
+      assert.deepEqual(rerun.applied, []);
+      assert.deepEqual(rerun.alreadyApplied, [
+        "001_initial_engine_state.sql",
+        "002_stage2_style_snapshots.sql",
+        "003_stage2_hardening.sql",
+      ]);
+      const reloaded = createEngineRepositories(m2.connection).projects.getProjectById(proj.id);
+      assert.equal(reloaded?.title, "Persisted Project");
+    } finally {
+      m2.close();
+    }
 
     // Part B: Ordered execution + atomic rollback on partial migration failure
     const customMigDir = join(tempRoot, "custom-migs");
@@ -470,7 +489,7 @@ test("6. Reopen preserves existing records across migrations, runs multi-file mi
       db.close();
     }
   } finally {
-    rmSync(tempRoot, { recursive: true, force: true });
+    rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 

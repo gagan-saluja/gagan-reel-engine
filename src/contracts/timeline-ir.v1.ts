@@ -152,6 +152,7 @@ export const TimelineIRV1Schema = z
       totalFrames: z.number().int().positive(),
       expectedDurationRational: RationalDurationSchema,
       stylePackId: NonEmptyStringSchema,
+      styleHash: Sha256HexSchema.optional(),
       backgroundColor: NonEmptyStringSchema,
     }),
 
@@ -218,6 +219,50 @@ export const TimelineIRV1Schema = z
           path: ["scenes", i, "startFrame"],
           message: `Scene ${scene.sceneId} startFrame (${scene.startFrame}) must match previous scene endFrame (${ir.scenes[i - 1]!.endFrame}) under non_overlapping_cuts.`,
         });
+      }
+      if (
+        ir.determinism.transitionOverlapPolicy === "overlap_subtracted" &&
+        i > 0
+      ) {
+        const prev = ir.scenes[i - 1]!;
+        if (scene.startFrame > prev.endFrame) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["scenes", i, "startFrame"],
+            message: `Scene ${scene.sceneId} startFrame (${scene.startFrame}) leaves a frame gap after previous scene endFrame (${prev.endFrame}).`,
+          });
+        }
+        const expectedOverlap = prev.transitionOut?.durationFrames ?? 0;
+        const inOverlap = scene.transitionIn?.durationFrames ?? 0;
+        if (expectedOverlap !== inOverlap || prev.endFrame - scene.startFrame !== expectedOverlap) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["scenes", i, "startFrame"],
+            message: `Scene ${scene.sceneId} transition overlap (${prev.endFrame - scene.startFrame}) disagrees with declared transition duration (${expectedOverlap} out / ${inOverlap} in).`,
+          });
+        }
+      }
+    }
+
+    // 2b. Validate caption cues and words stay within [0, video.totalFrames]
+    for (let i = 0; i < ir.captions.length; i++) {
+      const cue = ir.captions[i]!;
+      if (cue.endFrame > ir.video.totalFrames) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["captions", i, "endFrame"],
+          message: `Caption cue ${cue.cueId} endFrame (${cue.endFrame}) exceeds video.totalFrames (${ir.video.totalFrames}).`,
+        });
+      }
+      for (let wIdx = 0; wIdx < cue.words.length; wIdx++) {
+        const w = cue.words[wIdx]!;
+        if (w.endFrame > ir.video.totalFrames) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["captions", i, "words", wIdx, "endFrame"],
+            message: `Caption word ${w.wordIndex} endFrame (${w.endFrame}) exceeds video.totalFrames (${ir.video.totalFrames}).`,
+          });
+        }
       }
     }
 

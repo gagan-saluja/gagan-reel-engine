@@ -27,6 +27,7 @@ const ResolvedAssetSchema = z.strictObject({
   height: z.number().int().positive().optional(),
   sampleRateHz: z.number().int().positive().optional(),
   channels: z.number().int().positive().optional(),
+  hasAudio: z.boolean().optional(),
 });
 
 const TimingAnchorSchema = z.discriminatedUnion("kind", [
@@ -87,7 +88,12 @@ export const EngineProjectSpecV1Schema = z
 
     narration: z
       .strictObject({
-        mode: z.enum(["audio_with_asr", "audio_with_external_timing", "no_narration"]),
+        mode: z.enum([
+          "audio_with_asr",
+          "audio_with_external_timing",
+          "generated_tts",
+          "no_narration",
+        ]),
         audioAssetId: NonEmptyStringSchema.nullable(),
         externalTimingAssetId: NonEmptyStringSchema.nullable(),
         trimStartMs: z.number().int().nonnegative(),
@@ -108,11 +114,14 @@ export const EngineProjectSpecV1Schema = z
             message: "narration.trimEndMs must be greater than narration.trimStartMs.",
           });
         }
-        if (narration.mode === "audio_with_asr" && !narration.audioAssetId) {
+        if (
+          (narration.mode === "audio_with_asr" || narration.mode === "generated_tts") &&
+          !narration.audioAssetId
+        ) {
           ctx.addIssue({
             code: "custom",
             path: ["audioAssetId"],
-            message: "audio_with_asr requires narration.audioAssetId.",
+            message: `${narration.mode} requires narration.audioAssetId.`,
           });
         }
         if (

@@ -287,6 +287,29 @@ export function integerMsToAudioSamples(
 }
 
 /**
+ * Signed integer milliseconds -> signed integer audio samples via exact BigInt rational math.
+ */
+export function signedMsToAudioSamples(
+  offsetMs: number,
+  sampleRateHz: number = AUDIO_SAMPLE_RATE_HZ,
+  rounding: RationalRoundingMode = "nearest_half_up"
+): number {
+  if (!Number.isSafeInteger(offsetMs)) {
+    throw new EngineError({
+      code: "ERR_INVALID_TIME_CONVERSION",
+      category: "timeline",
+      stage: "core",
+      retryable: false,
+      message: `Signed offsetMs must be a safe integer, got ${offsetMs}.`,
+      details: { offsetMs },
+    });
+  }
+  if (offsetMs === 0) return 0;
+  const mag = integerMsToAudioSamples(Math.abs(offsetMs), sampleRateHz, rounding);
+  return offsetMs < 0 ? -mag : mag;
+}
+
+/**
  * Converts integer frame count to integer milliseconds using exact BigInt rational math:
  *   ms = round((frameCount * 1000 * fps.denominator) / fps.numerator)
  */
@@ -302,4 +325,107 @@ export function framesToIntegerMs(
     BigInt(fps.numerator),
     rounding
   );
+}
+
+/**
+ * Converts non-negative finite seconds (e.g. from external captions or ASR output)
+ * to deterministic integer milliseconds without floating drift beyond 1 ms precision.
+ */
+export function secondsToIntegerMs(seconds: number): number {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    throw new EngineError({
+      code: "ERR_INVALID_TIME_CONVERSION",
+      category: "timeline",
+      stage: "core",
+      retryable: false,
+      message: `Seconds value must be non-negative finite number, got ${seconds}.`,
+    });
+  }
+  return Math.round(seconds * 1000);
+}
+
+/**
+ * Converts non-negative finite seconds to deterministic integer 48 kHz samples via
+ * integer milliseconds -> BigInt rational multiplication.
+ */
+export function secondsToAudioSamples(
+  seconds: number,
+  sampleRateHz: number = AUDIO_SAMPLE_RATE_HZ,
+  rounding: RationalRoundingMode = "nearest_half_up"
+): number {
+  const integerMs = secondsToIntegerMs(seconds);
+  return integerMsToAudioSamples(integerMs, sampleRateHz, rounding);
+}
+
+export interface CumulativeFrameSpan {
+  index: number;
+  durationMs: number;
+  cumulativeMs: number;
+  startFrame: number;
+  endFrame: number;
+  durationFrames: number;
+  clampedToMinOneFrame: boolean;
+}
+
+/**
+ * Compiles sequential scene millisecond durations into half-open integer frame intervals
+ * `[startFrame, endFrame)` under the locked `cumulative_boundary` rounding policy.
+ *
+ * Each scene boundary `endFrame[i]` is derived from the exact cumulative millisecond sum
+ * using BigInt rational arithmetic rather than summing independently rounded durations.
+ */
+export function compileCumulativeFrameBoundaries(
+  durationsMs: readonly number[],
+  fps: RationalFrameRate,
+  rounding: RationalRoundingMode = "nearest_half_up"
+): CumulativeFrameSpan[] {
+  assertValidRationalFrameRate(fps);
+  if (durationsMs.length === 0) {
+    throw new EngineError({
+      code: "ERR_INVALID_TIME_CONVERSION",
+      category: "timeline",
+      stage: "core",
+      retryable: false,
+      message: "At least one duration is required for compileCumulativeFrameBoundaries.",
+    });
+  }
+
+  let cumulativeMsBigInt = 0n;
+  let prevEndFrame = 0;
+  const spans: CumulativeFrameSpan[] = [];
+  const fpsNum = BigInt(fps.numerator);
+  const denScaled = 1000n * BigInt(fps.denominator);
+
+  for (let index = 0; index < durationsMs.length; index++) {
+    const durMs = durationsMs[index]!;
+    if (!Number.isSafeInteger(durMs) || durMs <= 0) {
+      throw new EngineError({
+        code: "ERR_INVALID_TIME_CONVERSION",
+        category: "timeline",
+        stage: "core",
+        retryable: false,
+        message: `Scene duration at index ${index} must be a positive integer ms value, got ${durMs}.`,
+        details: { index, durationMs: durMs },
+      });
+    }
+
+    cumulativeMsBigInt += BigInt(durMs);
+    const idealEndFrame = divideRationalBigInt(cumulativeMsBigInt * fpsNum, denScaled, rounding);
+    const clampedToMinOneFrame = idealEndFrame <= prevEndFrame;
+    const endFrame = clampedToMinOneFrame ? prevEndFrame + 1 : idealEndFrame;
+
+    spans.push({
+      index,
+      durationMs: durMs,
+      cumulativeMs: Number(cumulativeMsBigInt),
+      startFrame: prevEndFrame,
+      endFrame,
+      durationFrames: endFrame - prevEndFrame,
+      clampedToMinOneFrame,
+    });
+
+    prevEndFrame = endFrame;
+  }
+
+  return spans;
 }

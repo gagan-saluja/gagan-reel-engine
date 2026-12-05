@@ -19,6 +19,7 @@ export interface SpeechAlignmentRecord {
   alignmentJson: string;
   wordCount: number;
   meanConfidence: number | null;
+  alignmentInputHash: string | null;
   createdAt: string;
 }
 
@@ -27,6 +28,8 @@ export interface TimelineRecord {
   projectId: string;
   specSnapshotId: string;
   speechAlignmentId: string | null;
+  styleSnapshotId: string | null;
+  styleHash: string | null;
   compilerVersion: string;
   inputContentHash: string;
   irHash: string;
@@ -47,6 +50,7 @@ interface RawSpeechAlignmentRow {
   alignment_json: string;
   word_count: number;
   mean_confidence: number | null;
+  alignment_input_hash?: string | null;
   created_at: string;
 }
 
@@ -55,6 +59,8 @@ interface RawTimelineRow {
   project_id: string;
   spec_snapshot_id: string;
   speech_alignment_id: string | null;
+  style_snapshot_id?: string | null;
+  style_hash?: string | null;
   compiler_version: string;
   input_content_hash: string;
   ir_hash: string;
@@ -76,6 +82,7 @@ function mapSpeechRow(row: RawSpeechAlignmentRow): SpeechAlignmentRecord {
     alignmentJson: row.alignment_json,
     wordCount: row.word_count,
     meanConfidence: row.mean_confidence,
+    alignmentInputHash: row.alignment_input_hash ?? null,
     createdAt: row.created_at,
   };
 }
@@ -86,6 +93,8 @@ function mapTimelineRow(row: RawTimelineRow): TimelineRecord {
     projectId: row.project_id,
     specSnapshotId: row.spec_snapshot_id,
     speechAlignmentId: row.speech_alignment_id,
+    styleSnapshotId: row.style_snapshot_id ?? null,
+    styleHash: row.style_hash ?? null,
     compilerVersion: row.compiler_version,
     inputContentHash: row.input_content_hash,
     irHash: row.ir_hash,
@@ -110,6 +119,7 @@ export class TimelineRepository {
     alignmentJson: string;
     wordCount: number;
     meanConfidence?: number | null;
+    alignmentInputHash?: string | null;
     nowIso?: string;
   }): SpeechAlignmentRecord {
     const id = input.id ?? `align_${randomUUID()}`;
@@ -120,8 +130,8 @@ export class TimelineRepository {
         .prepare(
           `INSERT INTO speech_alignments (
             id, audio_asset_id, script_hash, provider_kind, language,
-            alignment_json, word_count, mean_confidence, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            alignment_json, word_count, mean_confidence, alignment_input_hash, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           id,
@@ -132,6 +142,7 @@ export class TimelineRepository {
           input.alignmentJson,
           input.wordCount,
           input.meanConfidence ?? null,
+          input.alignmentInputHash ?? null,
           now
         );
 
@@ -141,6 +152,17 @@ export class TimelineRepository {
       return mapSpeechRow(row);
     } catch (err) {
       throw mapSqliteError(err, "TimelineRepository.saveSpeechAlignment");
+    }
+  }
+
+  getSpeechAlignmentByInputHash(alignmentInputHash: string): SpeechAlignmentRecord | null {
+    try {
+      const row = this.db
+        .prepare("SELECT * FROM speech_alignments WHERE alignment_input_hash = ?")
+        .get(alignmentInputHash) as RawSpeechAlignmentRow | undefined;
+      return row ? mapSpeechRow(row) : null;
+    } catch (err) {
+      throw mapSqliteError(err, "TimelineRepository.getSpeechAlignmentByInputHash");
     }
   }
 
@@ -155,11 +177,39 @@ export class TimelineRepository {
     }
   }
 
+  getSpeechAlignmentByLookup(input: {
+    audioAssetId: string;
+    scriptHash: string;
+    providerKind: string;
+    language: EngineLanguage;
+  }): SpeechAlignmentRecord | null {
+    try {
+      const row = this.db
+        .prepare(
+          `SELECT * FROM speech_alignments
+           WHERE audio_asset_id = ? AND script_hash = ? AND provider_kind = ? AND language = ?
+           ORDER BY created_at DESC, id ASC
+           LIMIT 1`
+        )
+        .get(
+          input.audioAssetId,
+          input.scriptHash,
+          input.providerKind,
+          input.language
+        ) as RawSpeechAlignmentRow | undefined;
+      return row ? mapSpeechRow(row) : null;
+    } catch (err) {
+      throw mapSqliteError(err, "TimelineRepository.getSpeechAlignmentByLookup");
+    }
+  }
+
   saveTimeline(input: {
     id?: string;
     projectId: string;
     specSnapshotId: string;
     speechAlignmentId?: string | null;
+    styleSnapshotId?: string | null;
+    styleHash?: string | null;
     ir: TimelineIRV1;
     nowIso?: string;
   }): TimelineRecord {
@@ -192,15 +242,18 @@ export class TimelineRepository {
         .prepare(
           `INSERT INTO timelines (
             id, project_id, spec_snapshot_id, speech_alignment_id,
+            style_snapshot_id, style_hash,
             compiler_version, input_content_hash, ir_hash, run_mode,
             total_frames, fps_num, fps_den, ir_json, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           id,
           input.projectId,
           input.specSnapshotId,
           input.speechAlignmentId ?? null,
+          input.styleSnapshotId ?? null,
+          input.styleHash ?? parsed.data.video.styleHash ?? null,
           parsed.data.compilerVersion,
           parsed.data.determinism.inputContentHash,
           parsed.data.determinism.irHash,

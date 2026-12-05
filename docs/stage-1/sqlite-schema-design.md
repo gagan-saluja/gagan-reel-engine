@@ -1,7 +1,7 @@
 # Gagan Reel Engine — Stage 1.3 Implementation-Ready SQLite Schema Design
 
-**Stage:** Reel Engine Stage 1.3 — SQLite Foundation  
-**Migration:** [`001_initial_engine_state.sql`](../../src/db/migrations/001_initial_engine_state.sql)  
+**Stage:** Reel Engine Stage 1.3 — SQLite Foundation (extended additively in Stage 2)  
+**Migrations:** [`001_initial_engine_state.sql`](../../src/db/migrations/001_initial_engine_state.sql), [`002_stage2_style_snapshots.sql`](../../src/db/migrations/002_stage2_style_snapshots.sql)  
 **Runtime:** Node `24.18.0` built-in `node:sqlite` (`DatabaseSync`)
 
 ---
@@ -267,3 +267,22 @@
 | `actual_value` | `TEXT` | `NOT NULL` | — | — |
 
 - **Indexes:** `idx_qc_checks_receipt (receipt_id, check_type)`.
+
+---
+
+### 2.12 `style_snapshots` *(Stage 2 Additive Migration `002_stage2_style_snapshots.sql` — Immutable)*
+- **Why added:** Stage 1.3 did not store resolved visual style snapshots; persisting immutable `ResolvedStyleSnapshotV1` rows deduplicated by `style_hash` ensures previously compiled `timelines` retain exact historical visual tokens even if preset defaults evolve.
+- **Preservation guarantee:** Existing Stage 1.3 `timelines` rows are preserved cleanly with nullable `style_snapshot_id` (`REFERENCES style_snapshots(id) ON DELETE RESTRICT`) and `style_hash`.
+
+| Column | Type | Nullability | Key / Constraints | Default |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `NOT NULL` | `PRIMARY KEY` | — |
+| `style_pack_id` | `TEXT` | `NOT NULL` | — | — |
+| `style_version` | `TEXT` | `NOT NULL` | — | — |
+| `style_hash` | `TEXT` | `NOT NULL` | `UNIQUE` | — |
+| `base_pack_json` | `TEXT` | `NOT NULL` | — | — |
+| `overrides_json` | `TEXT` | `NULL` | — | `NULL` |
+| `resolved_style_json` | `TEXT` | `NOT NULL` | — | — |
+| `created_at` | `TEXT` | `NOT NULL` | — | — |
+
+- **Added columns on `timelines`:** `style_snapshot_id TEXT REFERENCES style_snapshots(id) ON DELETE RESTRICT`, `style_hash TEXT`, index `idx_timelines_style_snapshot (style_snapshot_id)`, plus `BEFORE INSERT`/`UPDATE` cross-table triggers verifying `style_hash` consistency with `style_snapshots`.

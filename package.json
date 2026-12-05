@@ -9,6 +9,7 @@
     "test:core": "tsx --test tests/core/*.test.ts tests/contracts/*.test.ts",
     "test:db": "tsx --test tests/db/*.test.ts",
     "test:assets": "tsx --test tests/assets/*.test.ts",
+    "test:stage2": "tsx --test tests/speech/*.test.ts tests/styles/*.test.ts tests/compiler/*.test.ts",
     "studio:spike": "remotion studio spikes/remotion/src/index.ts --public-dir=spikes/remotion/public",
     "spike:studio": "tsx spikes/remotion/verify-studio.ts",
     "spike:remotion": "tsx spikes/remotion/render-spike.ts",

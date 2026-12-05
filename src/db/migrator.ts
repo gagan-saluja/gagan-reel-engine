@@ -86,40 +86,60 @@ export function runMigrations(
     const filePath = resolve(migrationsDir, file);
     const sql = readFileSync(filePath, "utf8");
     const checksum = sha256Hex(sql);
+    const needsFkDisable = /^\s*--\s*@disable_foreign_keys\b/m.test(sql);
 
     try {
-      const outcome = withTransaction(db, () => {
-        const existing = db
-          .prepare("SELECT checksum_sha256 FROM schema_migrations WHERE version = ?")
-          .get(file) as { checksum_sha256: string } | undefined;
+      const precheck = db
+        .prepare("SELECT checksum_sha256 FROM schema_migrations WHERE version = ?")
+        .get(file) as { checksum_sha256: string } | undefined;
 
-        if (existing !== undefined) {
-          if (existing.checksum_sha256 !== checksum) {
-            throw new EngineError({
-              code: "ERR_DB_MIGRATION_FAILED",
-              category: "database",
-              stage: "db",
-              retryable: false,
-              message: `Migration '${file}' checksum mismatch: applied database checksum does not match file on disk.`,
-              remediation: "Never edit already-applied migrations; add a new forward migration instead.",
-              details: { file, expectedChecksum: existing.checksum_sha256, actualChecksum: checksum },
-            });
-          }
-          return "already_applied" as const;
+      if (precheck !== undefined) {
+        if (precheck.checksum_sha256 !== checksum) {
+          throw new EngineError({
+            code: "ERR_DB_MIGRATION_FAILED",
+            category: "database",
+            stage: "db",
+            retryable: false,
+            message: `Migration '${file}' checksum mismatch: applied database checksum does not match file on disk.`,
+            remediation: "Never edit already-applied migrations; add a new forward migration instead.",
+            details: { file, expectedChecksum: precheck.checksum_sha256, actualChecksum: checksum },
+          });
         }
-
-        db.exec(sql);
-        db.prepare(
-          "INSERT INTO schema_migrations (version, checksum_sha256, applied_at) VALUES (?, ?, ?)"
-        ).run(file, checksum, new Date().toISOString());
-        return "applied" as const;
-      });
-
-      if (outcome === "already_applied") {
         alreadyApplied.push(file);
-      } else {
-        applied.push(file);
+        continue;
       }
+
+      if (needsFkDisable) {
+        db.exec("PRAGMA foreign_keys = OFF;");
+      }
+
+      try {
+        withTransaction(db, () => {
+          db.exec(sql);
+          if (needsFkDisable) {
+            const fkViolations = db.prepare("PRAGMA foreign_key_check;").all() as unknown[];
+            if (fkViolations.length > 0) {
+              throw new EngineError({
+                code: "ERR_DB_MIGRATION_FAILED",
+                category: "database",
+                stage: "db",
+                retryable: false,
+                message: `Migration '${file}' introduced ${fkViolations.length} foreign key violation(s).`,
+                details: { file, fkViolations },
+              });
+            }
+          }
+          db.prepare(
+            "INSERT INTO schema_migrations (version, checksum_sha256, applied_at) VALUES (?, ?, ?)"
+          ).run(file, checksum, new Date().toISOString());
+        });
+      } finally {
+        if (needsFkDisable) {
+          db.exec("PRAGMA foreign_keys = ON;");
+        }
+      }
+
+      applied.push(file);
     } catch (err) {
       if (err instanceof EngineError) {
         throw err;

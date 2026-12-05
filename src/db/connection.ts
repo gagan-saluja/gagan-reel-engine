@@ -70,7 +70,26 @@ export function openEngineDatabase(config: EngineDbConfig = {}): {
 
     db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))};`);
     if (!isMemory) {
-      db.exec("PRAGMA journal_mode = WAL;");
+      const waitArr = new Int32Array(new SharedArrayBuffer(4));
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const currentMode = db.prepare("PRAGMA journal_mode;").get() as
+          | { journal_mode?: string }
+          | undefined;
+        if (String(currentMode?.journal_mode ?? "").toLowerCase() === "wal") {
+          break;
+        }
+        try {
+          db.exec("PRAGMA journal_mode = WAL;");
+          break;
+        } catch (walErr) {
+          const msg = walErr instanceof Error ? walErr.message.toLowerCase() : String(walErr).toLowerCase();
+          if (attempt < 7 && (msg.includes("locked") || msg.includes("busy"))) {
+            Atomics.wait(waitArr, 0, 0, 25);
+            continue;
+          }
+          throw walErr;
+        }
+      }
       db.exec("PRAGMA synchronous = NORMAL;");
     }
     db.exec("PRAGMA foreign_keys = ON;");

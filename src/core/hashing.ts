@@ -108,6 +108,24 @@ export function hashTimelineIrPayload(irPayload: unknown): CanonicalHashResult {
 }
 
 /**
+ * Deterministic hash of a resolved `StylePackV1` snapshot payload.
+ * Single shared hashing rule used by style resolution and repository verification.
+ */
+export function hashStyleSnapshotPayload(payload: {
+  styleVersion: string;
+  baseStylePackId: string;
+  resolved: unknown;
+  appliedOverrides: unknown;
+}): CanonicalHashResult {
+  return sha256Canonical({
+    styleVersion: payload.styleVersion,
+    baseStylePackId: payload.baseStylePackId,
+    resolved: payload.resolved,
+    appliedOverrides: payload.appliedOverrides,
+  });
+}
+
+/**
  * Deterministic hash of compilation inputs (`EngineProjectSpecV1` + alignment +
  * compiler version), excluding runtime-only/non-content identifiers (`projectId`,
  * `handoffId`, `exportedAt`, `createdAt`) so identical content produces identical hashes.
