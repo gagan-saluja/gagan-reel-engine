@@ -58,13 +58,15 @@ export const QcCheckTypeSchema = z.enum([
   "integrated_loudness",
   "true_peak",
   "stream_format",
+  "visual_frames",
+  "audio_silence",
 ]);
 export type QcCheckType = z.infer<typeof QcCheckTypeSchema>;
 
 export const QcCheckSchema = z.strictObject({
   checkType: QcCheckTypeSchema,
   passed: z.boolean(),
-  severity: z.enum(["error", "warning"]),
+  severity: z.enum(["error", "warning", "info"]),
   expected: NonEmptyStringSchema,
   actual: NonEmptyStringSchema,
 });
@@ -80,15 +82,17 @@ export const QcReportSchema = z.strictObject({
     actualFrameCount: z.number().int().nonnegative(),
     actualDurationMs: z.number().finite().nonnegative(),
   }),
-  audioStream: z.strictObject({
-    codec: NonEmptyStringSchema,
-    sampleRateHz: z.number().int().positive(),
-    channels: z.number().int().positive(),
-    initialPadding: z.number().int().nonnegative(),
-    actualDurationMs: z.number().finite().nonnegative(),
-    integratedLufs: z.number().finite(),
-    truePeakDbtp: z.number().finite(),
-  }),
+  audioStream: z
+    .strictObject({
+      codec: NonEmptyStringSchema,
+      sampleRateHz: z.number().int().positive(),
+      channels: z.number().int().positive(),
+      initialPadding: z.number().int().nonnegative(),
+      actualDurationMs: z.number().finite().nonnegative(),
+      integratedLufs: z.number().finite(),
+      truePeakDbtp: z.number().finite(),
+    })
+    .nullable(),
   durationDeltaMs: z.number().finite(),
   avSyncOffsetMs: z.number().finite().nullable(),
   checks: z.array(QcCheckSchema).min(1),
@@ -100,6 +104,7 @@ export const RenderReceiptV1Schema = z
     receiptVersion: z.literal("render-receipt.v1"),
     jobId: NonEmptyStringSchema,
     projectId: NonEmptyStringSchema,
+    attemptNumber: z.number().int().positive().optional(),
     runMode: RunModeSchema,
     creatorOsOrigin: z.strictObject({
       handoffId: NonEmptyStringSchema.nullable(),
@@ -111,6 +116,8 @@ export const RenderReceiptV1Schema = z
     determinism: z.strictObject({
       inputContentHash: Sha256HexSchema,
       irHash: Sha256HexSchema,
+      styleHash: Sha256HexSchema.optional(),
+      renderInputHash: Sha256HexSchema.optional(),
       outputVideoSha256: Sha256HexSchema,
       outputAudioStemSha256: Sha256HexSchema.nullable(),
     }),
@@ -120,6 +127,7 @@ export const RenderReceiptV1Schema = z
       ffmpegVersion: NonEmptyStringSchema,
       chromiumVersion: NonEmptyStringSchema.nullable(),
       speechBackend: NonEmptyStringSchema.nullable(),
+      rendererVersion: NonEmptyStringSchema.optional(),
       videoEncoder: z.literal("libx264"),
       audioEncoder: z.literal("aac"),
       actualAudioInitialPaddingSamples: z.number().int().nonnegative().nullable(),

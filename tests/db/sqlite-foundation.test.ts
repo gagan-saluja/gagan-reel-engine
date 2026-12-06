@@ -132,9 +132,10 @@ test("1. Database setup resolves ENGINE_DATA_DIR, enables WAL + FK pragmas, and 
         "001_initial_engine_state.sql",
         "002_stage2_style_snapshots.sql",
         "003_stage2_hardening.sql",
+        "004_stage3_render_artifacts.sql",
       ]);
       assert.deepEqual(firstRun.alreadyApplied, []);
-      assert.equal(firstRun.currentVersion, "003_stage2_hardening.sql");
+      assert.equal(firstRun.currentVersion, "004_stage3_render_artifacts.sql");
 
       // Repeated startup / idempotent re-run recognizes migration cleanly
       const secondRun = runMigrations(manager.connection);
@@ -143,16 +144,19 @@ test("1. Database setup resolves ENGINE_DATA_DIR, enables WAL + FK pragmas, and 
         "001_initial_engine_state.sql",
         "002_stage2_style_snapshots.sql",
         "003_stage2_hardening.sql",
+        "004_stage3_render_artifacts.sql",
       ]);
 
       const recorded = listAppliedMigrations(manager.connection);
-      assert.equal(recorded.length, 3);
+      assert.equal(recorded.length, 4);
       assert.equal(recorded[0]!.version, "001_initial_engine_state.sql");
       assert.equal(recorded[0]!.checksumSha256.length, 64);
       assert.equal(recorded[1]!.version, "002_stage2_style_snapshots.sql");
       assert.equal(recorded[1]!.checksumSha256.length, 64);
       assert.equal(recorded[2]!.version, "003_stage2_hardening.sql");
       assert.equal(recorded[2]!.checksumSha256.length, 64);
+      assert.equal(recorded[3]!.version, "004_stage3_render_artifacts.sql");
+      assert.equal(recorded[3]!.checksumSha256.length, 64);
     } finally {
       manager.close();
     }
@@ -444,6 +448,7 @@ test("6. Reopen preserves existing records across migrations, runs multi-file mi
         "001_initial_engine_state.sql",
         "002_stage2_style_snapshots.sql",
         "003_stage2_hardening.sql",
+        "004_stage3_render_artifacts.sql",
       ]);
       const reloaded = createEngineRepositories(m2.connection).projects.getProjectById(proj.id);
       assert.equal(reloaded?.title, "Persisted Project");

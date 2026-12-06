@@ -114,14 +114,15 @@ test("4. Migration 002 upgrades a Stage 1.3 database while preserving existing p
         runMode: "draft_preview",
       });
 
-      // Now run full production migrations directory (applies 002 & 003 on top cleanly!)
+      // Now run full production migrations directory (applies 002+ on top cleanly!)
       const m2 = runMigrations(db);
       assert.deepEqual(m2.applied, [
         "002_stage2_style_snapshots.sql",
         "003_stage2_hardening.sql",
+        "004_stage3_render_artifacts.sql",
       ]);
       assert.deepEqual(m2.alreadyApplied, ["001_initial_engine_state.sql"]);
-      assert.equal(listAppliedMigrations(db).length, 3);
+      assert.equal(listAppliedMigrations(db).length, 4);
 
       // Existing Stage 1.3 record survives intact
       assert.equal(repos.projects.getProjectById(proj.id)?.title, "Legacy Stage 1.3 Project");

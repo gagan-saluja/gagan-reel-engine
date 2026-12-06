@@ -5,3 +5,4 @@ export * from "./speech.v1.js";
 export * from "./style-pack.v1.js";
 export * from "./timeline-ir.v1.js";
 export * from "./render-job.v1.js";
+export * from "./reel-engine-result.v1.js";

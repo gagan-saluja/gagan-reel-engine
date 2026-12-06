@@ -1,0 +1,89 @@
+import React from "react";
+import type { StagedVisualAssetRef, StylePackProp, TimelineSceneProp } from "../types";
+import { resolveSceneVisualContext } from "./SceneFrameLayout";
+import { HookKineticTitleScene, type HookKineticTitleProps } from "./HookKineticTitleScene";
+import { NarrationCaptionCardScene, type NarrationCaptionCardProps } from "./NarrationCaptionCardScene";
+import { InfographicProcessStepsScene, type InfographicProcessStepsProps } from "./InfographicProcessStepsScene";
+import { MetricHighlightScene, type MetricHighlightProps } from "./MetricHighlightScene";
+import { DataStatComparisonScene, type DataStatComparisonProps } from "./DataStatComparisonScene";
+import { MediaAssetShowcaseScene, type MediaAssetShowcaseProps } from "./MediaAssetShowcaseScene";
+import { TextEmphasisCardScene, type TextEmphasisCardProps } from "./TextEmphasisCardScene";
+import { PauseBeatScene, type PauseBeatProps } from "./PauseBeatScene";
+import { CtaEndcardScene, type CtaEndcardProps } from "./CtaEndcardScene";
+
+export const SceneRenderer: React.FC<{
+  scene: TimelineSceneProp;
+  style: StylePackProp;
+  assetSrcMap: Record<string, StagedVisualAssetRef>;
+}> = ({ scene, style, assetSrcMap }) => {
+  const ctx = resolveSceneVisualContext(style, scene.sceneType);
+
+  switch (scene.sceneType) {
+    case "hook-kinetic-title":
+      return (
+        <HookKineticTitleScene
+          props={scene.props as unknown as HookKineticTitleProps}
+          ctx={ctx}
+        />
+      );
+    case "narration-caption-card":
+      return (
+        <NarrationCaptionCardScene
+          props={scene.props as unknown as NarrationCaptionCardProps}
+          ctx={ctx}
+        />
+      );
+    case "infographic-process-steps":
+      return (
+        <InfographicProcessStepsScene
+          props={scene.props as unknown as InfographicProcessStepsProps}
+          ctx={ctx}
+        />
+      );
+    case "metric-highlight":
+      return (
+        <MetricHighlightScene
+          props={scene.props as unknown as MetricHighlightProps}
+          ctx={ctx}
+        />
+      );
+    case "data-stat-comparison":
+      return (
+        <DataStatComparisonScene
+          props={scene.props as unknown as DataStatComparisonProps}
+          ctx={ctx}
+        />
+      );
+    case "media-asset-showcase":
+      return (
+        <MediaAssetShowcaseScene
+          props={scene.props as unknown as MediaAssetShowcaseProps}
+          ctx={ctx}
+          assetSrcMap={assetSrcMap}
+        />
+      );
+    case "text-emphasis-card":
+      return (
+        <TextEmphasisCardScene
+          props={scene.props as unknown as TextEmphasisCardProps}
+          ctx={ctx}
+        />
+      );
+    case "pause-beat":
+      return (
+        <PauseBeatScene
+          props={scene.props as unknown as PauseBeatProps}
+          ctx={ctx}
+        />
+      );
+    case "cta-endcard":
+      return (
+        <CtaEndcardScene
+          props={scene.props as unknown as CtaEndcardProps}
+          ctx={ctx}
+        />
+      );
+    default:
+      throw new Error(`Unsupported Stage 3 sceneType '${scene.sceneType}' on scene '${scene.sceneId}'.`);
+  }
+};

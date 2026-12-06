@@ -286,3 +286,18 @@
 | `created_at` | `TEXT` | `NOT NULL` | — | — |
 
 - **Added columns on `timelines`:** `style_snapshot_id TEXT REFERENCES style_snapshots(id) ON DELETE RESTRICT`, `style_hash TEXT`, index `idx_timelines_style_snapshot (style_snapshot_id)`, plus `BEFORE INSERT`/`UPDATE` cross-table triggers verifying `style_hash` consistency with `style_snapshots`.
+
+---
+
+### 2.13 `qc_checks` Expansion & Stage 3 Tables *(Additive Migration `004_stage3_render_artifacts.sql`)*
+
+- **Expanded `qc_checks`:** Rebuilds `qc_checks` preserving existing Stage 1/2 rows (`-- @disable_foreign_keys`) to add `'visual_frames'` and `'audio_silence'` to `check_type`, and `'info'` to `severity`.
+
+#### `render_input_snapshots` *(Immutable)*
+- Captures the deterministic `RenderPlanV1` inputs per job (`job_id` `UNIQUE`, `ir_hash`, `style_snapshot_id`, `style_hash`, `render_input_hash`, `renderer_version`, canonical `input_json`).
+- Protected by `trg_render_input_snapshots_no_update` (`BEFORE UPDATE` raises `ABORT`).
+- Indexed by `idx_render_input_snapshots_hash (render_input_hash)`.
+
+#### `render_artifacts`
+- Tracks local artifact paths (`storage_relpath`), digests (`sha256`), `byte_size`, `attempt_number`, `artifact_role` (`final_mp4`, `silent_video`, `mixed_audio`, `timeline_ir`, `render_plan`, `captions_srt`, `qc_report`, `quarantined_partial`), and lifecycle `status` (`staging`, `committed`, `quarantined`, `deleted`) without storing any binary media in SQLite.
+- Indexed by `idx_render_artifacts_job (job_id, artifact_role)`.

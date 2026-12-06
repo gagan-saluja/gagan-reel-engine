@@ -35,3 +35,16 @@ tmp/
 !.env.example
 .DS_Store
 Thumbs.db
+
+
+# Runtime data and databases
+data/
+*.sqlite*
+*.db
+
+# Logs
+logs/
+*.log
+
+# Local environment
+.env.local

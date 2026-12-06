@@ -108,9 +108,47 @@ export interface PersistedQcCheck {
   receiptId: string;
   checkType: QcCheckType;
   passed: boolean;
-  severity: "error" | "warning";
+  severity: "error" | "warning" | "info";
   expectedValue: string;
   actualValue: string;
+}
+
+export type RenderArtifactRole =
+  | "final_mp4"
+  | "silent_video"
+  | "mixed_audio"
+  | "timeline_ir"
+  | "render_plan"
+  | "captions_srt"
+  | "qc_report"
+  | "quarantined_partial";
+
+export type RenderArtifactStatus = "staging" | "committed" | "quarantined" | "deleted";
+
+export interface PersistedRenderInputSnapshot {
+  id: string;
+  jobId: string;
+  projectId: string;
+  timelineId: string;
+  irHash: string;
+  styleSnapshotId: string | null;
+  styleHash: string | null;
+  renderInputHash: string;
+  rendererVersion: string;
+  inputJson: string;
+  createdAt: string;
+}
+
+export interface PersistedRenderArtifact {
+  id: string;
+  jobId: string;
+  attemptNumber: number;
+  artifactRole: RenderArtifactRole;
+  storageRelpath: string;
+  sha256: string | null;
+  byteSize: number | null;
+  status: RenderArtifactStatus;
+  createdAt: string;
 }
 
 interface RawJobRow {
@@ -166,9 +204,35 @@ interface RawQcCheckRow {
   receipt_id: string;
   check_type: QcCheckType;
   passed: number;
-  severity: "error" | "warning";
+  severity: "error" | "warning" | "info";
   expected_value: string;
   actual_value: string;
+}
+
+interface RawRenderInputSnapshotRow {
+  id: string;
+  job_id: string;
+  project_id: string;
+  timeline_id: string;
+  ir_hash: string;
+  style_snapshot_id: string | null;
+  style_hash: string | null;
+  render_input_hash: string;
+  renderer_version: string;
+  input_json: string;
+  created_at: string;
+}
+
+interface RawRenderArtifactRow {
+  id: string;
+  job_id: string;
+  attempt_number: number;
+  artifact_role: RenderArtifactRole;
+  storage_relpath: string;
+  sha256: string | null;
+  byte_size: number | null;
+  status: RenderArtifactStatus;
+  created_at: string;
 }
 
 function mapJobRow(row: RawJobRow): PersistedRenderJob {
@@ -243,6 +307,10 @@ function addMsIso(iso: string, ms: number): string {
 
 export class JobRepository {
   constructor(private readonly db: SqliteDb) {}
+
+  getConnection(): SqliteDb {
+    return this.db;
+  }
 
   private insertEvent(input: {
     jobId: string;
@@ -949,10 +1017,10 @@ export class JobRepository {
     }
   }
 
-  recordReceipt(input: {
+  private insertReceiptAndQcChecks(input: {
     id?: string;
     receipt: RenderReceiptV1;
-    nowIso?: string;
+    nowIso: string;
   }): PersistedRenderReceipt {
     const parsed = RenderReceiptV1Schema.safeParse(input.receipt);
     if (!parsed.success) {
@@ -967,52 +1035,199 @@ export class JobRepository {
 
     const receipt = parsed.data;
     const receiptId = input.id ?? `rcp_${randomUUID()}`;
-    const now = input.nowIso ?? new Date().toISOString();
     const receiptJson = serializeCanonicalJson(receipt);
+
+    this.db
+      .prepare(
+        `INSERT INTO render_receipts (
+          id, job_id, project_id, run_mode, ir_hash,
+          output_video_sha256, receipt_json, qc_passed, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        receiptId,
+        receipt.jobId,
+        receipt.projectId,
+        receipt.runMode,
+        receipt.determinism.irHash,
+        receipt.determinism.outputVideoSha256,
+        receiptJson,
+        receipt.qcReport.passed ? 1 : 0,
+        input.nowIso
+      );
+
+    const insertCheck = this.db.prepare(
+      `INSERT INTO qc_checks (
+        id, receipt_id, check_type, passed, severity, expected_value, actual_value
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    for (const check of receipt.qcReport.checks) {
+      insertCheck.run(
+        `qc_${randomUUID()}`,
+        receiptId,
+        check.checkType,
+        check.passed ? 1 : 0,
+        check.severity,
+        check.expected,
+        check.actual
+      );
+    }
+
+    return this.getReceiptByJobId(receipt.jobId)!;
+  }
+
+  recordReceipt(input: {
+    id?: string;
+    receipt: RenderReceiptV1;
+    nowIso?: string;
+  }): PersistedRenderReceipt {
+    const now = input.nowIso ?? new Date().toISOString();
+    try {
+      return withTransaction(this.db, () =>
+        this.insertReceiptAndQcChecks({ id: input.id, receipt: input.receipt, nowIso: now })
+      );
+    } catch (err) {
+      throw mapSqliteError(err, "JobRepository.recordReceipt");
+    }
+  }
+
+  /**
+   * Atomically persists `render_receipts`, `qc_checks`, committed `render_artifacts`,
+   * and transitions `render_jobs` to `succeeded` inside a single SQLite transaction,
+   * enforcing active worker lease ownership and state-machine invariants.
+   */
+  commitSucceededRender(input: {
+    jobId: string;
+    workerRunId: string;
+    receipt: RenderReceiptV1;
+    receiptId?: string;
+    committedArtifacts: Array<{
+      artifactRole: RenderArtifactRole;
+      storageRelpath: string;
+      sha256: string | null;
+      byteSize: number | null;
+    }>;
+    nowIso?: string;
+  }): { job: PersistedRenderJob; receipt: PersistedRenderReceipt } {
+    const now = input.nowIso ?? new Date().toISOString();
+    if (!input.receipt.qcReport.passed) {
+      throw new EngineError({
+        code: "ERR_QC_FAILED",
+        category: "qc",
+        stage: "qc_verify",
+        retryable: false,
+        message: "Cannot commit succeeded render when QC report did not pass.",
+      });
+    }
+    if (input.receipt.jobId !== input.jobId) {
+      throw new EngineError({
+        code: "ERR_DB_CONSTRAINT_VIOLATION",
+        category: "database",
+        stage: "db",
+        retryable: false,
+        message: `Receipt jobId '${input.receipt.jobId}' does not match target job '${input.jobId}'.`,
+      });
+    }
 
     try {
       return withTransaction(this.db, () => {
+        const current = this.requireJob(input.jobId);
+        if (current.workerRunId !== input.workerRunId) {
+          throw new EngineError({
+            code: "ERR_DB_STALE_WORKER_LEASE",
+            category: "database",
+            stage: "db",
+            retryable: false,
+            message: `Stale worker_run_id '${input.workerRunId}' cannot commit render job '${current.id}'.`,
+          });
+        }
+        if (current.cancelRequested) {
+          throw new EngineError({
+            code: "ERR_JOB_CANCELLED",
+            category: "render",
+            stage: "job_runner",
+            retryable: false,
+            message: `Render job '${current.id}' has pending cancellation and cannot commit.`,
+          });
+        }
+        this.assertValidTransition(current.status, "succeeded");
+
+        const receipt = this.insertReceiptAndQcChecks({
+          id: input.receiptId,
+          receipt: input.receipt,
+          nowIso: now,
+        });
+
+        // Mark any remaining pre-commit staging rows as deleted, then record committed artifacts
         this.db
           .prepare(
-            `INSERT INTO render_receipts (
-              id, job_id, project_id, run_mode, ir_hash,
-              output_video_sha256, receipt_json, qc_passed, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            `UPDATE render_artifacts
+             SET status = 'deleted'
+             WHERE job_id = ? AND status = 'staging'`
           )
-          .run(
-            receiptId,
-            receipt.jobId,
-            receipt.projectId,
-            receipt.runMode,
-            receipt.determinism.irHash,
-            receipt.determinism.outputVideoSha256,
-            receiptJson,
-            receipt.qcReport.passed ? 1 : 0,
-            now
-          );
+          .run(current.id);
 
-        const insertCheck = this.db.prepare(
-          `INSERT INTO qc_checks (
-            id, receipt_id, check_type, passed, severity, expected_value, actual_value
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+        const insertArt = this.db.prepare(
+          `INSERT INTO render_artifacts (
+            id, job_id, attempt_number, artifact_role, storage_relpath,
+            sha256, byte_size, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'committed', ?)`
         );
-
-        for (const check of receipt.qcReport.checks) {
-          insertCheck.run(
-            `qc_${randomUUID()}`,
-            receiptId,
-            check.checkType,
-            check.passed ? 1 : 0,
-            check.severity,
-            check.expected,
-            check.actual
+        for (const art of input.committedArtifacts) {
+          insertArt.run(
+            `rart_${randomUUID()}`,
+            current.id,
+            current.attemptNumber,
+            art.artifactRole,
+            art.storageRelpath,
+            art.sha256 ?? null,
+            art.byteSize ?? null,
+            now
           );
         }
 
-        return this.getReceiptByJobId(receipt.jobId)!;
+        const upd = this.db
+          .prepare(
+            `UPDATE render_jobs
+             SET status = 'succeeded',
+                 current_step = 'completed',
+                 progress_pct = 100,
+                 lease_heartbeat_at = ?,
+                 lease_expires_at = ?,
+                 finished_at = ?
+             WHERE id = ? AND worker_run_id = ? AND status = 'verifying_qc' AND cancel_requested = 0`
+          )
+          .run(now, now, now, current.id, input.workerRunId);
+
+        if (upd.changes !== 1) {
+          throw new EngineError({
+            code: "ERR_DB_STALE_WORKER_LEASE",
+            category: "database",
+            stage: "db",
+            retryable: false,
+            message: `Concurrent state modification or cancellation prevented committing job '${current.id}'.`,
+          });
+        }
+
+        this.insertEvent({
+          jobId: current.id,
+          eventType: "job_succeeded",
+          fromStatus: current.status,
+          toStatus: "succeeded",
+          stepName: "completed",
+          workerRunId: input.workerRunId,
+          payload: { progressPct: 100, receiptId: receipt.id },
+          createdAt: now,
+        });
+
+        return {
+          job: this.requireJob(current.id),
+          receipt,
+        };
       });
     } catch (err) {
-      throw mapSqliteError(err, "JobRepository.recordReceipt");
+      throw mapSqliteError(err, "JobRepository.commitSucceededRender");
     }
   }
 
@@ -1035,6 +1250,228 @@ export class JobRepository {
       return rows.map(mapQcCheckRow);
     } catch (err) {
       throw mapSqliteError(err, "JobRepository.listQcChecksByReceiptId");
+    }
+  }
+
+  recordRenderInputSnapshot(input: {
+    id?: string;
+    jobId: string;
+    projectId: string;
+    timelineId: string;
+    irHash: string;
+    styleSnapshotId?: string | null;
+    styleHash?: string | null;
+    renderInputHash: string;
+    rendererVersion: string;
+    inputPayload: unknown;
+    nowIso?: string;
+  }): PersistedRenderInputSnapshot {
+    const id = input.id ?? `rinp_${randomUUID()}`;
+    const now = input.nowIso ?? new Date().toISOString();
+    const inputJson = serializeCanonicalJson(input.inputPayload);
+
+    try {
+      return withTransaction(this.db, () => {
+        const existing = this.getRenderInputSnapshotByJobId(input.jobId);
+        if (existing) {
+          if (existing.renderInputHash !== input.renderInputHash) {
+            throw new EngineError({
+              code: "ERR_DB_CONSTRAINT_VIOLATION",
+              category: "database",
+              stage: "db",
+              retryable: false,
+              message: `Render input snapshot for job '${input.jobId}' already exists with different hash '${existing.renderInputHash}'.`,
+            });
+          }
+          return existing;
+        }
+
+        this.db
+          .prepare(
+            `INSERT INTO render_input_snapshots (
+              id, job_id, project_id, timeline_id, ir_hash, style_snapshot_id,
+              style_hash, render_input_hash, renderer_version, input_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            id,
+            input.jobId,
+            input.projectId,
+            input.timelineId,
+            input.irHash,
+            input.styleSnapshotId ?? null,
+            input.styleHash ?? null,
+            input.renderInputHash,
+            input.rendererVersion,
+            inputJson,
+            now
+          );
+
+        return this.getRenderInputSnapshotByJobId(input.jobId)!;
+      });
+    } catch (err) {
+      throw mapSqliteError(err, "JobRepository.recordRenderInputSnapshot");
+    }
+  }
+
+  getRenderInputSnapshotByJobId(jobId: string): PersistedRenderInputSnapshot | null {
+    try {
+      const row = this.db
+        .prepare("SELECT * FROM render_input_snapshots WHERE job_id = ?")
+        .get(jobId) as RawRenderInputSnapshotRow | undefined;
+      return row
+        ? {
+            id: row.id,
+            jobId: row.job_id,
+            projectId: row.project_id,
+            timelineId: row.timeline_id,
+            irHash: row.ir_hash,
+            styleSnapshotId: row.style_snapshot_id,
+            styleHash: row.style_hash,
+            renderInputHash: row.render_input_hash,
+            rendererVersion: row.renderer_version,
+            inputJson: row.input_json,
+            createdAt: row.created_at,
+          }
+        : null;
+    } catch (err) {
+      throw mapSqliteError(err, "JobRepository.getRenderInputSnapshotByJobId");
+    }
+  }
+
+  registerRenderArtifact(input: {
+    id?: string;
+    jobId: string;
+    attemptNumber: number;
+    artifactRole: RenderArtifactRole;
+    storageRelpath: string;
+    sha256?: string | null;
+    byteSize?: number | null;
+    status: RenderArtifactStatus;
+    nowIso?: string;
+  }): PersistedRenderArtifact {
+    const id = input.id ?? `rart_${randomUUID()}`;
+    const now = input.nowIso ?? new Date().toISOString();
+
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO render_artifacts (
+            id, job_id, attempt_number, artifact_role, storage_relpath,
+            sha256, byte_size, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          id,
+          input.jobId,
+          input.attemptNumber,
+          input.artifactRole,
+          input.storageRelpath,
+          input.sha256 ?? null,
+          input.byteSize ?? null,
+          input.status,
+          now
+        );
+
+      const row = this.db
+        .prepare("SELECT * FROM render_artifacts WHERE id = ?")
+        .get(id) as unknown as RawRenderArtifactRow;
+      return {
+        id: row.id,
+        jobId: row.job_id,
+        attemptNumber: row.attempt_number,
+        artifactRole: row.artifact_role,
+        storageRelpath: row.storage_relpath,
+        sha256: row.sha256,
+        byteSize: row.byte_size,
+        status: row.status,
+        createdAt: row.created_at,
+      };
+    } catch (err) {
+      throw mapSqliteError(err, "JobRepository.registerRenderArtifact");
+    }
+  }
+
+  updateRenderArtifactStatus(input: {
+    artifactId: string;
+    status: RenderArtifactStatus;
+    storageRelpath?: string;
+    sha256?: string | null;
+    byteSize?: number | null;
+  }): void {
+    try {
+      const res = this.db
+        .prepare(
+          `UPDATE render_artifacts
+           SET status = ?,
+               storage_relpath = COALESCE(?, storage_relpath),
+               sha256 = COALESCE(?, sha256),
+               byte_size = COALESCE(?, byte_size)
+           WHERE id = ?`
+        )
+        .run(
+          input.status,
+          input.storageRelpath ?? null,
+          input.sha256 ?? null,
+          input.byteSize ?? null,
+          input.artifactId
+        );
+      if (res.changes !== 1) {
+        throw new EngineError({
+          code: "ERR_DB_NOT_FOUND",
+          category: "database",
+          stage: "db",
+          retryable: false,
+          message: `Render artifact '${input.artifactId}' was not found.`,
+        });
+      }
+    } catch (err) {
+      throw mapSqliteError(err, "JobRepository.updateRenderArtifactStatus");
+    }
+  }
+
+  listRenderArtifactsByJobId(jobId: string): PersistedRenderArtifact[] {
+    try {
+      const rows = this.db
+        .prepare("SELECT * FROM render_artifacts WHERE job_id = ? ORDER BY created_at ASC, rowid ASC")
+        .all(jobId) as unknown as RawRenderArtifactRow[];
+      return rows.map((row) => ({
+        id: row.id,
+        jobId: row.job_id,
+        attemptNumber: row.attempt_number,
+        artifactRole: row.artifact_role,
+        storageRelpath: row.storage_relpath,
+        sha256: row.sha256,
+        byteSize: row.byte_size,
+        status: row.status,
+        createdAt: row.created_at,
+      }));
+    } catch (err) {
+      throw mapSqliteError(err, "JobRepository.listRenderArtifactsByJobId");
+    }
+  }
+
+  listCommittedReceiptArtifactPaths(): Set<string> {
+    try {
+      const rows = this.db
+        .prepare("SELECT receipt_json FROM render_receipts")
+        .all() as Array<{ receipt_json: string }>;
+      const paths = new Set<string>();
+      for (const r of rows) {
+        try {
+          const parsed = JSON.parse(r.receipt_json) as RenderReceiptV1;
+          if (parsed.artifacts.finalMp4Path) paths.add(parsed.artifacts.finalMp4Path);
+          if (parsed.artifacts.silentVideoPath) paths.add(parsed.artifacts.silentVideoPath);
+          if (parsed.artifacts.mixedAudioPath) paths.add(parsed.artifacts.mixedAudioPath);
+          if (parsed.artifacts.timelineIrPath) paths.add(parsed.artifacts.timelineIrPath);
+          if (parsed.artifacts.captionsSrtPath) paths.add(parsed.artifacts.captionsSrtPath);
+        } catch {
+          // Ignore malformed row gracefully
+        }
+      }
+      return paths;
+    } catch (err) {
+      throw mapSqliteError(err, "JobRepository.listCommittedReceiptArtifactPaths");
     }
   }
 }
