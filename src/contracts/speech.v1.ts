@@ -220,5 +220,20 @@ export const SpeechAlignmentV1Schema = z.strictObject({
     meanConfidence: z.number().finite().min(0).max(1).nullable(),
     method: z.enum(["script_guided_dp_alignment", "external_cue_alignment"]),
   }),
+  transformProvenance: z
+    .strictObject({
+      kind: z.literal("silence_compressed"),
+      sourceAudioAssetId: NonEmptyStringSchema.optional(),
+      sourceAudioAssetSha256: Sha256HexSchema,
+      sourceAlignmentInputHash: Sha256HexSchema.optional(),
+      sourceDurationMs: z.number().int().positive(),
+      transformedAudioAssetId: NonEmptyStringSchema.optional(),
+      transformedAudioAssetSha256: Sha256HexSchema.optional(),
+      trimPlanHash: Sha256HexSchema,
+      trimmedDurationMs: z.number().int().positive(),
+      removedSilenceMs: z.number().int().nonnegative(),
+      audioProcessorVersion: NonEmptyStringSchema,
+    })
+    .optional(),
 });
 export type SpeechAlignmentV1 = z.infer<typeof SpeechAlignmentV1Schema>;

@@ -50,6 +50,7 @@ export interface TimelineCaptionProp {
   cueId: string;
   sceneId: string | null;
   text: string;
+  speakerLabel?: string | null;
   startFrame: number;
   endFrame: number;
   words: CaptionWordProp[];
@@ -62,7 +63,7 @@ export interface StylePackProp {
   composition: {
     width: number;
     height: number;
-    aspectRatioLabel: "9:16" | "16:9" | "1:1";
+    aspectRatioLabel: "9:16" | "4:5" | "16:9" | "1:1";
   };
   typography: {
     headingFontFamily: string;
@@ -149,4 +150,18 @@ export interface ReelCompositionInputProps extends Record<string, unknown> {
   style: StylePackProp;
   fonts: StagedFontFace[];
   assetSrcMap: Record<string, StagedVisualAssetRef>;
+  brandOverlay?: {
+    logoAssetId?: string | null;
+    labelText?: string | null;
+    corner: "top_left" | "top_right" | "bottom_left" | "bottom_right";
+    opacity: number;
+    sizePx: number;
+  } | null;
+  captionStyleExtended?: {
+    animation?: "none" | "pop_scale" | "slide_up" | "karaoke_fill";
+    textOutlinePx?: number;
+    textOutlineColor?: string;
+    boxShadowEnabled?: boolean;
+    emphasisKeywords?: string[];
+  } | null;
 }

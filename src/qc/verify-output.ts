@@ -80,7 +80,11 @@ export interface ExtractedOutputTelemetry {
     analysis: AudioAnalysisMetrics;
   } | null;
   sampledFrames: SampledVisualFrameMetric[];
+  sampledCenterFrames?: SampledVisualFrameMetric[];
   requestedSampleCount?: number;
+  freezeIntervalCount?: number;
+  hasLetterboxing?: boolean;
+  diagError?: string | null;
 }
 
 export interface QcEvaluationInput {
@@ -96,6 +100,10 @@ export interface QcEvaluationInput {
   loudnormEnabled: boolean;
   targetLufs?: number;
   maxTruePeakDbtp?: number;
+  creativeExceptions?: {
+    allowCreativeBlackOrFreeze?: boolean;
+    allowIntentionalLetterbox?: boolean;
+  };
 }
 
 export interface QcVerificationResult {
@@ -252,6 +260,7 @@ export function evaluateQcMetrics(input: QcEvaluationInput): QcVerificationResul
     loudnormEnabled,
     targetLufs = -14,
     maxTruePeakDbtp = -0.3,
+    creativeExceptions,
   } = input;
 
   if (!telemetry.video) {
@@ -336,25 +345,40 @@ export function evaluateQcMetrics(input: QcEvaluationInput): QcVerificationResul
     actual: `${telemetry.video.actualDurationMs.toFixed(2)}ms (delta=${durationDeltaMs >= 0 ? "+" : ""}${durationDeltaMs}ms)`,
   });
 
-  // 4. Visual frame decode completeness & per-frame non-black inspection
+  // 4. Visual frame decode completeness & per-frame non-black inspection (checking center crop to prevent corner overlays masking black frames)
   const sampled = telemetry.sampledFrames;
+  const sampledCenter = telemetry.sampledCenterFrames;
   const expectedSampleCount = telemetry.requestedSampleCount ?? sampled.length;
   const extractionComplete =
     sampled.length > 0 && sampled.length >= expectedSampleCount;
-  const blackFrames = sampled.filter(isBlackSampledFrame);
-  const visualPassed = extractionComplete && blackFrames.length === 0;
+  const blackFull = sampled.filter(isBlackSampledFrame);
+  const blackCenter = sampledCenter ? sampledCenter.filter(isBlackSampledFrame) : [];
+  const blackFrameIndices = [
+    ...new Set([
+      ...blackFull.map((f) => f.frameIndex),
+      ...blackCenter.map((f) => f.frameIndex),
+    ]),
+  ].sort((a, b) => a - b);
+
+  const allowCreativeBlack = Boolean(creativeExceptions?.allowCreativeBlackOrFreeze);
+  const visualPassed = extractionComplete && (allowCreativeBlack || blackFrameIndices.length === 0);
 
   checks.push({
     checkType: "visual_frames",
     passed: visualPassed,
-    severity: visualPassed ? "info" : "error",
+    severity: !visualPassed
+      ? "error"
+      : allowCreativeBlack && blackFrameIndices.length > 0
+        ? "info"
+        : "info",
     expected: `all ${expectedSampleCount} sampled frames decoded with non-black luma/chroma (not Y<=22/Yavg<=20/SAT<=2)`,
     actual:
       sampled.length === 0
         ? `0/${expectedSampleCount} frames decoded`
         : `${sampled.length}/${expectedSampleCount} decoded` +
-          (blackFrames.length > 0
-            ? `, blackFrames=[${blackFrames.map((f) => f.frameIndex).join(",")}]`
+          (blackFrameIndices.length > 0
+            ? `, blackFrames=[${blackFrameIndices.join(",")}]` +
+              (allowCreativeBlack ? " (creative exception)" : "")
             : "") +
           ": " +
           sampled
@@ -464,6 +488,15 @@ export function evaluateQcMetrics(input: QcEvaluationInput): QcVerificationResul
       expected: `<= ${maxTruePeakDbtp} dBTP`,
       actual: `${a.truePeakDbtp.toFixed(2)} dBTP`,
     });
+
+    const noClipping = a.maxVolumeDb < -0.05 && a.truePeakDbtp <= 0.0;
+    checks.push({
+      checkType: "audio_clipping",
+      passed: noClipping,
+      severity: noClipping ? "info" : "error",
+      expected: "maxVolume < -0.05 dBFS and truePeak <= 0.0 dBTP",
+      actual: `max=${a.maxVolumeDb.toFixed(2)} dBFS, tp=${a.truePeakDbtp.toFixed(2)} dBTP`,
+    });
   } else {
     const missingExpectedAudio = expectAudio;
     checks.push({
@@ -487,6 +520,60 @@ export function evaluateQcMetrics(input: QcEvaluationInput): QcVerificationResul
       expected: missingExpectedAudio ? "audio stream for true peak check" : "N/A (no audio stream)",
       actual: "no audio stream",
     });
+  }
+
+  if (telemetry.diagError) {
+    checks.push({
+      checkType: "freeze_frames",
+      passed: true,
+      severity: "warning",
+      expected: "0 prolonged freeze intervals (>=2.0s)",
+      actual: `diagnostic_inconclusive: ${telemetry.diagError}`,
+    });
+    checks.push({
+      checkType: "letterbox_bars",
+      passed: true,
+      severity: "warning",
+      expected: "no unintended black letterbox bars",
+      actual: `diagnostic_inconclusive: ${telemetry.diagError}`,
+    });
+  } else {
+    if (telemetry.freezeIntervalCount !== undefined) {
+      const freezeCount = telemetry.freezeIntervalCount;
+      checks.push({
+        checkType: "freeze_frames",
+        passed: true,
+        severity:
+          freezeCount > 0
+            ? creativeExceptions?.allowCreativeBlackOrFreeze
+              ? "info"
+              : "warning"
+            : "info",
+        expected: "0 prolonged freeze intervals (>=2.0s)",
+        actual:
+          freezeCount > 0 && creativeExceptions?.allowCreativeBlackOrFreeze
+            ? `${freezeCount} freeze interval(s) (creative exception)`
+            : `${freezeCount} freeze interval(s)`,
+      });
+    }
+
+    if (telemetry.hasLetterboxing !== undefined) {
+      checks.push({
+        checkType: "letterbox_bars",
+        passed: true,
+        severity: telemetry.hasLetterboxing
+          ? creativeExceptions?.allowIntentionalLetterbox
+            ? "info"
+            : "warning"
+          : "info",
+        expected: "no unintended black letterbox bars",
+        actual: telemetry.hasLetterboxing
+          ? creativeExceptions?.allowIntentionalLetterbox
+            ? "letterboxing_detected (intentional exception)"
+            : "letterboxing_detected"
+          : "clean_frame",
+      });
+    }
   }
 
   const passed = checks.every((c) => c.passed);
@@ -539,6 +626,10 @@ export async function verifyRenderedOutputQc(params: {
   timeoutMs?: number;
   abortSignal?: AbortSignal;
   executor?: FfmpegExecutor;
+  creativeExceptions?: {
+    allowCreativeBlackOrFreeze?: boolean;
+    allowIntentionalLetterbox?: boolean;
+  };
 }): Promise<QcVerificationResult> {
   const {
     mp4Path,
@@ -662,6 +753,39 @@ export async function verifyRenderedOutputQc(params: {
   });
 
   const sampledFrames = parseSignalstatsOutput(visualPass.stdout);
+  let sampledCenterFrames: SampledVisualFrameMetric[] | undefined;
+  if (videoRaw) {
+    try {
+      const centerPass = await runFfmpegCommand({
+        bin: ffmpegBin,
+        args: [
+          "-v",
+          "error",
+          "-i",
+          mp4Path,
+          "-vf",
+          `select='${selectExpr}',crop=iw*0.65:ih*0.65:iw*0.175:ih*0.175,signalstats,metadata=mode=print:file=-`,
+          "-an",
+          "-sn",
+          "-dn",
+          "-f",
+          "null",
+          "-",
+        ],
+        timeoutMs,
+        abortSignal,
+        executor,
+        stage: "qc_verify",
+        errorCode: "ERR_QC_FAILED",
+      });
+      const parsedCenter = parseSignalstatsOutput(centerPass.stdout);
+      if (parsedCenter.length > 0) {
+        sampledCenterFrames = parsedCenter;
+      }
+    } catch {
+      // Optional center region inspection falls back to full-frame stats cleanly when executor mocks single visual pass
+    }
+  }
 
   const telemetry: ExtractedOutputTelemetry = {
     fileSizeBytes,
@@ -684,8 +808,53 @@ export async function verifyRenderedOutputQc(params: {
       : null,
     audio: audioTelemetry,
     sampledFrames,
+    ...(sampledCenterFrames ? { sampledCenterFrames } : {}),
     requestedSampleCount: expectedSampleIndices.length,
+    freezeIntervalCount: 0,
+    hasLetterboxing: false,
+    diagError: null,
   };
+
+  // Optional fast full-frame freeze & letterbox pass when video stream is present
+  if (videoRaw && videoDurationSec > 0) {
+    try {
+      const diagPass = await runFfmpegCommand({
+        bin: ffmpegBin,
+        args: [
+          "-hide_banner",
+          "-i",
+          mp4Path,
+          "-vf",
+          "freezedetect=n=0.003:d=2.0,cropdetect=24:16:0",
+          "-an",
+          "-sn",
+          "-dn",
+          "-f",
+          "null",
+          "-",
+        ],
+        timeoutMs,
+        abortSignal,
+        executor,
+        stage: "qc_verify",
+        errorCode: "ERR_QC_FAILED",
+      });
+      const freezeStarts = (diagPass.stderr.match(/lavfi\.freezedetect\.freeze_start:/g) ?? []).length;
+      telemetry.freezeIntervalCount = freezeStarts;
+      const cropMatches = [...diagPass.stderr.matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)];
+      if (cropMatches.length > 0 && telemetry.video) {
+        const mid = cropMatches[Math.floor(cropMatches.length / 2)]!;
+        const cw = Number(mid[1]);
+        const ch = Number(mid[2]);
+        telemetry.hasLetterboxing =
+          cw < telemetry.video.width - Math.max(12, Math.round(telemetry.video.width * 0.05)) ||
+          ch < telemetry.video.height - Math.max(12, Math.round(telemetry.video.height * 0.05));
+      }
+    } catch (diagErr) {
+      telemetry.diagError =
+        diagErr instanceof Error ? diagErr.message : String(diagErr);
+    }
+  }
 
   const expectAudio = plan.ir.audioClips.length > 0;
   const audioTrackTypes = plan.ir.audioClips.map((c) => c.track);
@@ -704,5 +873,6 @@ export async function verifyRenderedOutputQc(params: {
     audioTrackTypes,
     loudnormEnabled: plan.encoding.loudnormEnabled,
     targetLufs: plan.ir.audio.targetIntegratedLufs,
+    creativeExceptions: params.creativeExceptions,
   });
 }

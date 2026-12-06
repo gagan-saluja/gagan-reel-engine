@@ -12,6 +12,7 @@
     "test:stage2": "tsx --test tests/speech/*.test.ts tests/styles/*.test.ts tests/compiler/*.test.ts",
     "test:stage3": "tsx --test tests/render/*.test.ts tests/qc/*.test.ts",
     "test:stage4": "tsx --test tests/handoff/*.test.ts",
+    "test:stage5": "tsx --test tests/stage5/*.test.ts",
     "reel-engine:cli": "tsx src/cli/reel-engine-cli.ts",
     "studio:spike": "remotion studio spikes/remotion/src/index.ts --public-dir=spikes/remotion/public",
     "spike:studio": "tsx spikes/remotion/verify-studio.ts",

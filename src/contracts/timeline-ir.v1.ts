@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { AUDIO_SAMPLE_RATE_HZ, framesToAudioSamples } from "../core/rational-clock.js";
 import {
+  CaptionStyleExtendedConfigSchema,
+  MotionPresetIdSchema,
+  PlatformTechnicalSpecSchema,
+  RenderBrandOverlayConfigSchema,
+} from "./brand-kit.v1.js";
+import {
   NonEmptyStringSchema,
   RationalDurationSchema,
   RationalFrameRateSchema,
@@ -154,6 +160,11 @@ export const TimelineIRV1Schema = z
       stylePackId: NonEmptyStringSchema,
       styleHash: Sha256HexSchema.optional(),
       backgroundColor: NonEmptyStringSchema,
+      productionProfileId: NonEmptyStringSchema.optional(),
+      defaultMotionPreset: MotionPresetIdSchema.optional(),
+      brandOverlay: RenderBrandOverlayConfigSchema.optional(),
+      captionStyleExtended: CaptionStyleExtendedConfigSchema.optional(),
+      platformTechnicalSpec: PlatformTechnicalSpecSchema.optional(),
     }),
 
     audio: z.strictObject({
@@ -176,6 +187,8 @@ export const TimelineIRV1Schema = z
       productionPlanId: NonEmptyStringSchema.nullable(),
       segmentToSceneMap: z.record(z.string(), z.array(NonEmptyStringSchema)),
       sceneToSegmentMap: z.record(z.string(), z.array(NonEmptyStringSchema)),
+      speechAlignmentId: NonEmptyStringSchema.nullable().optional(),
+      stage5Transformations: SafeMetadataRecordSchema.optional(),
     }),
 
     diagnostics: z.array(

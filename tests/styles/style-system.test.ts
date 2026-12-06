@@ -120,9 +120,10 @@ test("4. Migration 002 upgrades a Stage 1.3 database while preserving existing p
         "002_stage2_style_snapshots.sql",
         "003_stage2_hardening.sql",
         "004_stage3_render_artifacts.sql",
+        "005_stage5_intelligence_and_brands.sql",
       ]);
       assert.deepEqual(m2.alreadyApplied, ["001_initial_engine_state.sql"]);
-      assert.equal(listAppliedMigrations(db).length, 4);
+      assert.equal(listAppliedMigrations(db).length, 5);
 
       // Existing Stage 1.3 record survives intact
       assert.equal(repos.projects.getProjectById(proj.id)?.title, "Legacy Stage 1.3 Project");

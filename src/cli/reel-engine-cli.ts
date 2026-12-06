@@ -3,10 +3,22 @@ import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EngineError } from "../core/errors.js";
+import { computeFileSha256, ingestLocalAsset } from "../assets/index.js";
+import { LocalEnergyBeatProvider, FfmpegLocalAudioEnhancer } from "../audio/index.js";
 import { openEngineDatabase, runMigrations } from "../db/index.js";
 import { AssetRepository } from "../db/repositories/asset-repo.js";
+import { IntelligenceRepository } from "../db/repositories/intelligence-repo.js";
 import { JobRepository } from "../db/repositories/job-repo.js";
 import { ProjectRepository } from "../db/repositories/project-repo.js";
+import {
+  DeterministicReframingFocusProvider,
+  FfmpegLocalMediaAnalyzer,
+  TARGET_ASPECT_DIMENSIONS,
+  analyzeAndCacheMediaAsset,
+  buildProviderCapabilityReport,
+  planAssetReframe,
+} from "../intelligence/index.js";
+import type { TargetAspectRatio } from "../contracts/index.js";
 import { recoverInterruptedRenderJobs } from "../render/index.js";
 import {
   cancelCreatorHandoffJob,
@@ -74,7 +86,17 @@ export async function runReelEngineCli(argv: readonly string[]): Promise<number>
   if (!command || command === "--help" || command === "help") {
     writeJsonOutput({
       ok: true,
-      commands: ["import", "render", "status", "cancel", "recover"],
+      commands: [
+        "import",
+        "render",
+        "status",
+        "cancel",
+        "recover",
+        "capabilities",
+        "analyze",
+        "reframe",
+        "beats",
+      ],
     });
     return 0;
   }
@@ -239,12 +261,129 @@ export async function runReelEngineCli(argv: readonly string[]): Promise<number>
       return 0;
     }
 
+    if (command === "capabilities") {
+      const capabilities = buildProviderCapabilityReport({
+        mediaAnalysis: new FfmpegLocalMediaAnalyzer(),
+        reframingFocus: new DeterministicReframingFocusProvider(),
+        assetSemanticMatcher: {
+          providerId: "deterministic-rule-matcher",
+          version: "5.1.0",
+          implementationKind: "deterministic_local",
+          getAvailability: () => ({
+            status: "fully_available_local",
+            notes:
+              "Deterministic keyword/duration/aspect/reuse B-roll advisor; advisory-only unless explicitly accepted via adviseAssetMatchesForSpec().",
+          }),
+          scoreMatch: () => ({ semanticScore: 0, reason: "rule_only" }),
+        },
+        audioEnhancement: new FfmpegLocalAudioEnhancer(),
+        beatTempo: new LocalEnergyBeatProvider(),
+      });
+      writeJsonOutput({
+        ok: true,
+        command: "capabilities",
+        pipelineDefaults: {
+          preRenderContentQc: "enabled_by_default",
+          postRenderOutputQc: "enabled_by_default",
+          silenceCompression: "opt_in (spec.stage5Processing.silenceCompression.enabled)",
+          audioEnhancement: "opt_in (spec.stage5Processing.audioEnhancement.enabled)",
+          reframing: "opt_in (spec.stage5Processing.reframing.enabled)",
+          beatAlignment: "opt_in (spec.stage5Processing.beatAlignment.enabled)",
+          assetMatching: "advisory_only (adviseAssetMatchesForSpec)",
+        },
+        capabilities,
+      });
+      return 0;
+    }
+
+    if (command === "analyze") {
+      const intelligenceRepo = new IntelligenceRepository(db);
+      let assetId = getStringFlag(flags, "asset-id");
+      const sourcePath = getStringFlag(flags, "source");
+      if (!assetId && sourcePath) {
+        const ingested = await ingestLocalAsset(assetRepo, {
+          sourcePath: resolve(sourcePath),
+          dataDir,
+        });
+        assetId = ingested.asset.id;
+      }
+      if (!assetId) {
+        throw new EngineError({
+          code: "ERR_SCHEMA_INVALID",
+          category: "validation",
+          stage: "asset_ingest",
+          retryable: false,
+          message: "analyze command requires --asset-id <id> or --source <path>.",
+        });
+      }
+      const res = await analyzeAndCacheMediaAsset({
+        assetRepo,
+        intelligenceRepo,
+        assetId,
+        dataDir,
+        forceReanalyze: getBoolFlag(flags, "force"),
+      });
+      writeJsonOutput({
+        ok: true,
+        command: "analyze",
+        assetId,
+        cacheHit: res.cacheHit,
+        analysis: res.analysis,
+      });
+      return 0;
+    }
+
+    if (command === "reframe") {
+      const targetAspect = (getStringFlag(flags, "target-aspect") ?? "9:16") as TargetAspectRatio;
+      const dims = TARGET_ASPECT_DIMENSIONS[targetAspect] ?? TARGET_ASPECT_DIMENSIONS["9:16"];
+      const sourceW = Number(getStringFlag(flags, "width") ?? 1920);
+      const sourceH = Number(getStringFlag(flags, "height") ?? 1080);
+      const fx = getStringFlag(flags, "focal-x");
+      const fy = getStringFlag(flags, "focal-y");
+      const plan = await planAssetReframe({
+        assetId: getStringFlag(flags, "asset-id") ?? "cli_preview",
+        sourceWidth: sourceW,
+        sourceHeight: sourceH,
+        rotationDeg: Number(getStringFlag(flags, "rotation") ?? 0),
+        targetAspectRatio: targetAspect,
+        targetWidth: dims.width,
+        targetHeight: dims.height,
+        focalOverridePct:
+          fx !== undefined && fy !== undefined
+            ? { xPct: Number(fx), yPct: Number(fy) }
+            : null,
+      });
+      writeJsonOutput({ ok: true, command: "reframe", plan });
+      return 0;
+    }
+
+    if (command === "beats") {
+      const sourcePath = getStringFlag(flags, "source");
+      if (!sourcePath) {
+        throw new EngineError({
+          code: "ERR_SCHEMA_INVALID",
+          category: "validation",
+          stage: "audio_mix",
+          retryable: false,
+          message: "beats command requires --source <audioPath>.",
+        });
+      }
+      const { sha256 } = await computeFileSha256(resolve(sourcePath));
+      const beatProvider = new LocalEnergyBeatProvider();
+      const beats = await beatProvider.detectBeats({
+        audioPath: resolve(sourcePath),
+        assetSha256: sha256,
+      });
+      writeJsonOutput({ ok: true, command: "beats", beats });
+      return 0;
+    }
+
     throw new EngineError({
       code: "ERR_SCHEMA_INVALID",
       category: "validation",
       stage: "handoff_ingest",
       retryable: false,
-      message: `Unknown reel-engine CLI command '${command}'. Supported: import, render, status, cancel, recover.`,
+      message: `Unknown reel-engine CLI command '${command}'. Supported: import, render, status, cancel, recover, capabilities, analyze, reframe, beats.`,
     });
   } catch (err) {
     const code = err instanceof EngineError ? err.code : "ERR_INTERNAL";

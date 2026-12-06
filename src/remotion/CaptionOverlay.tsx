@@ -1,11 +1,12 @@
 import React from "react";
-import { AbsoluteFill, useCurrentFrame } from "remotion";
-import type { StylePackProp, TimelineCaptionProp } from "./types";
+import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
+import type { ReelCompositionInputProps, StylePackProp, TimelineCaptionProp } from "./types";
 
 export const CaptionOverlay: React.FC<{
   captions: readonly TimelineCaptionProp[];
   style: StylePackProp;
-}> = ({ captions, style }) => {
+  extended?: ReelCompositionInputProps["captionStyleExtended"];
+}> = ({ captions, style, extended }) => {
   const frame = useCurrentFrame();
 
   const activeCue = captions.find(
@@ -22,6 +23,21 @@ export const CaptionOverlay: React.FC<{
 
   const borderRadius = style.captions.pillBorderRadiusPx;
   const fontSize = style.typography.typeScale.captionPx;
+  const animation = extended?.animation ?? "none";
+  const cueAge = Math.max(0, frame - activeCue.startFrame);
+  const boxAnimStyle: React.CSSProperties =
+    animation === "slide_up"
+      ? {
+          transform: `translateY(${interpolate(cueAge, [0, 6], [14, 0], { extrapolateRight: "clamp" }).toFixed(1)}px)`,
+          opacity: interpolate(cueAge, [0, 5], [0.3, 1], { extrapolateRight: "clamp" }),
+        }
+      : {};
+
+  const outlinePx = extended?.textOutlinePx ?? 0;
+  const outlineColor = extended?.textOutlineColor ?? "#000000";
+  const emphasisSet = new Set(
+    (extended?.emphasisKeywords ?? []).map((k) => k.trim().toLowerCase())
+  );
 
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
@@ -31,10 +47,28 @@ export const CaptionOverlay: React.FC<{
           left: style.safeArea.leftPx,
           right: style.safeArea.rightPx,
           display: "flex",
-          justifyContent: "center",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 10,
           ...placementStyle,
         }}
       >
+        {style.captions.showSpeakerLabel && activeCue.speakerLabel ? (
+          <div
+            style={{
+              backgroundColor: style.colors.accent,
+              color: style.colors.background,
+              fontFamily: style.typography.headingFontFamily,
+              fontWeight: 800,
+              fontSize: Math.max(20, Math.round(fontSize * 0.56)),
+              padding: "4px 14px",
+              borderRadius: 999,
+            }}
+          >
+            {activeCue.speakerLabel}
+          </div>
+        ) : null}
+
         <div
           style={{
             backgroundColor: style.colors.captionBg,
@@ -51,12 +85,19 @@ export const CaptionOverlay: React.FC<{
             justifyContent: "center",
             gap: "10px 12px",
             maxWidth: "100%",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+            boxShadow:
+              extended?.boxShadowEnabled === false
+                ? undefined
+                : "0 12px 32px rgba(0,0,0,0.35)",
+            WebkitTextStroke: outlinePx > 0 ? `${outlinePx}px ${outlineColor}` : undefined,
+            ...boxAnimStyle,
           }}
         >
           {activeCue.words.length > 0 ? (
             activeCue.words.map((word) => {
               const isActive = frame >= word.startFrame && frame < word.endFrame;
+              const isKaraokePast = animation === "karaoke_fill" && frame >= word.endFrame;
+              const isKeyword = emphasisSet.has(word.normalized.toLowerCase());
               const wordStyle: React.CSSProperties =
                 isActive && style.captions.highlightMode === "pill"
                   ? {
@@ -64,6 +105,7 @@ export const CaptionOverlay: React.FC<{
                       color: style.colors.captionHighlightText,
                       padding: "2px 10px",
                       borderRadius: Math.max(6, Math.round(borderRadius * 0.7)),
+                      ...(animation === "pop_scale" ? { transform: "scale(1.08)" } : {}),
                     }
                   : isActive && style.captions.highlightMode === "underline"
                     ? {
@@ -71,12 +113,17 @@ export const CaptionOverlay: React.FC<{
                         borderBottom: `4px solid ${style.colors.captionHighlightBg}`,
                         paddingBottom: 2,
                       }
-                    : isActive
+                    : isActive || isKaraokePast
                       ? {
                           color: style.colors.captionHighlightBg,
-                          transform: "scale(1.06)",
+                          transform: isActive ? "scale(1.06)" : undefined,
                         }
-                      : {};
+                      : isKeyword
+                        ? {
+                            color: style.colors.accentSecondary,
+                            fontWeight: 900,
+                          }
+                        : {};
 
               return (
                 <span

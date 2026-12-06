@@ -7,12 +7,15 @@ import { renderMasteredAudioStem } from "../audio/mixer.js";
 import { muxVideoAndAudioHybridC } from "../audio/muxer.js";
 import {
   RenderReceiptV1Schema,
+  SafeMetadataRecordSchema,
   type AttestationStatus,
+  type MediaAnalysisV1,
   type RenderReceiptV1,
 } from "../contracts/index.js";
 import { serializeCanonicalJson } from "../core/canonical-json.js";
 import { EngineError } from "../core/errors.js";
 import type { AssetRepository } from "../db/repositories/asset-repo.js";
+import { IntelligenceRepository } from "../db/repositories/intelligence-repo.js";
 import type {
   JobRepository,
   PersistedRenderJob,
@@ -21,8 +24,13 @@ import type {
 import type { ProjectRepository } from "../db/repositories/project-repo.js";
 import type { StyleRepository } from "../db/repositories/style-repo.js";
 import type { TimelineRepository } from "../db/repositories/timeline-repo.js";
+import { evaluateTimelineContentQc } from "../qc/pre-render-qc.js";
 import { verifyRenderedOutputQc, type QcVerificationResult } from "../qc/verify-output.js";
-import type { SceneDefinition } from "../registry/index.js";
+import {
+  resolveProductionProfile,
+  type ProductionProfile,
+  type SceneDefinition,
+} from "../registry/index.js";
 import {
   cleanupOrQuarantineAttemptArtifacts,
   promoteStagingArtifactAtomic,
@@ -60,10 +68,19 @@ export interface ExecuteRenderJobRequest {
   remotionExecutor?: RemotionExecutor;
   ffprobeOptions?: InspectMediaOptions;
   customScenes?: ReadonlyMap<string, SceneDefinition>;
+  customProfiles?: ReadonlyMap<string, ProductionProfile>;
   customFonts?: ReadonlyMap<string, readonly Omit<LocalFontFaceSpec, "publicRelPath">[]>;
   speechBackend?: string | null;
   chromiumVersion?: string | null;
   abortSignal?: AbortSignal;
+  brandOverlay?: import("../remotion/types.js").ReelCompositionInputProps["brandOverlay"];
+  captionStyleExtended?: import("../remotion/types.js").ReelCompositionInputProps["captionStyleExtended"];
+  runPreRenderContentQc?: boolean;
+  creativeExceptions?: {
+    allowCreativeBlackOrFreeze?: boolean;
+    allowIntentionalLetterbox?: boolean;
+    allowAssetRepetition?: boolean;
+  };
 }
 
 export interface ExecuteRenderJobResult {
@@ -241,29 +258,111 @@ export async function executeRenderJob(
       customFonts: req.customFonts,
       ffprobeOptions: req.ffprobeOptions,
       verifyAssetsWithFfprobe: true,
+      brandOverlay: req.brandOverlay,
+      captionStyleExtended: req.captionStyleExtended,
     });
 
     const specSnapshot = req.projectRepo.getSpecSnapshotById(timeline.specSnapshotId);
     const inputContentHash = specSnapshot?.specSha256 ?? timeline.inputContentHash;
+    const effectiveCreativeExceptions =
+      req.creativeExceptions ??
+      specSnapshot?.spec.stage5Processing?.preRenderQc ??
+      undefined;
+
+    const finalPlan =
+      effectiveCreativeExceptions && !plan.creativeExceptions
+        ? { ...plan, creativeExceptions: effectiveCreativeExceptions }
+        : plan;
+
+    let resolvedProfile: ProductionProfile | null = null;
+    const profileIdToResolve =
+      finalPlan.ir.video.productionProfileId ??
+      specSnapshot?.spec.output.productionProfileId;
+    if (profileIdToResolve) {
+      try {
+        resolvedProfile = resolveProductionProfile(profileIdToResolve, req.customProfiles);
+      } catch {
+        resolvedProfile = null;
+      }
+    }
+
+    const analysesByAssetId = new Map<string, MediaAnalysisV1>();
+    try {
+      const hasAnalysisTable = req.jobRepo
+        .getConnection()
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_analyses'")
+        .get();
+      if (hasAnalysisTable) {
+        const intRepo = new IntelligenceRepository(req.jobRepo.getConnection());
+        for (const dep of finalPlan.allAssets) {
+          const recs = intRepo.listAnalysesByAssetId(dep.engineAssetId);
+          if (recs[0]) {
+            analysesByAssetId.set(dep.engineAssetId, recs[0].analysis);
+          }
+        }
+      }
+    } catch {
+      // Optional intelligence lookup cleanly degrades when absent
+    }
+
+    const shouldEnforcePreQc =
+      req.runPreRenderContentQc ??
+      specSnapshot?.spec.stage5Processing?.preRenderQc?.enforce ??
+      true;
+
+    const verifiedImageAssetIds = new Set<string>(
+      [...finalPlan.visualAssetMap.entries()]
+        .filter(([, dep]) => dep.mediaKind === "image")
+        .map(([id]) => id)
+    );
+
+    const preQc = evaluateTimelineContentQc({
+      ir: finalPlan.ir,
+      spec: specSnapshot?.spec ?? null,
+      style: finalPlan.style,
+      profile: resolvedProfile,
+      brandOverlay: finalPlan.brandOverlay ?? null,
+      verifiedImageAssetIds,
+      analysesByAssetId,
+      creativeExceptions: effectiveCreativeExceptions,
+    });
+
+    if (shouldEnforcePreQc && !preQc.passed) {
+      throw new EngineError({
+        code: "ERR_QC_FAILED",
+        category: "qc",
+        stage: "qc_verify",
+        retryable: false,
+        message: `Pre-render timeline content QC failed (${preQc.errors.join("; ")})`,
+        details: { checks: preQc.checks },
+      });
+    }
 
     req.jobRepo.recordRenderInputSnapshot({
       jobId: currentJob.id,
       projectId: currentJob.projectId,
       timelineId: timeline.id,
-      irHash: plan.ir.determinism.irHash || timeline.irHash,
-      styleSnapshotId: plan.styleSnapshotId,
-      styleHash: plan.styleHash,
-      renderInputHash: plan.renderInputHash,
-      rendererVersion: plan.rendererVersion,
+      irHash: finalPlan.ir.determinism.irHash || timeline.irHash,
+      styleSnapshotId: finalPlan.styleSnapshotId,
+      styleHash: finalPlan.styleHash,
+      renderInputHash: finalPlan.renderInputHash,
+      rendererVersion: finalPlan.rendererVersion,
       inputPayload: {
         specSnapshotId: timeline.specSnapshotId,
-        assets: plan.allAssets.map((a) => ({
+        assets: finalPlan.allAssets.map((a) => ({
           assetId: a.engineAssetId,
           sha256: a.sha256,
           mediaKind: a.mediaKind,
           storageAbsPath: a.storageAbsPath,
         })),
-        encoding: plan.encoding,
+        encoding: finalPlan.encoding,
+        ...(finalPlan.brandOverlay ? { brandOverlay: finalPlan.brandOverlay } : {}),
+        ...(finalPlan.captionStyleExtended
+          ? { captionStyleExtended: finalPlan.captionStyleExtended }
+          : {}),
+        ...(finalPlan.ir.video.platformTechnicalSpec
+          ? { platformTechnicalSpec: finalPlan.ir.video.platformTechnicalSpec }
+          : {}),
       },
     });
 
@@ -443,13 +542,27 @@ export async function executeRenderJob(
 
     const qcResult = await verifyRenderedOutputQc({
       mp4Path: paths.finalMp4TmpPath,
-      plan,
+      plan: finalPlan,
       ffmpegBin: req.ffmpegBin,
       ffprobeBin: req.ffprobeBin,
-      timeoutMs: plan.encoding.ffmpegTimeoutMs,
+      timeoutMs: finalPlan.encoding.ffmpegTimeoutMs,
       abortSignal: abortController.signal,
       executor: req.ffmpegExecutor,
+      creativeExceptions: effectiveCreativeExceptions,
     });
+
+    // Combine pre-render timeline/content QC outcomes cleanly into final QC report & persisted checks
+    for (const c of preQc.checks) {
+      qcResult.report.checks.push(c);
+      if (!c.passed) {
+        if (c.severity === "error") {
+          qcResult.report.passed = false;
+          qcResult.errors.push(`${c.checkType}: expected ${c.expected}, got ${c.actual}`);
+        } else if (c.severity === "warning") {
+          qcResult.warnings.push(`${c.checkType}: ${c.actual}`);
+        }
+      }
+    }
 
     writeFileSync(paths.qcReportTmpPath, serializeCanonicalJson(qcResult.report), "utf8");
     if (!qcResult.report.passed) {
@@ -571,6 +684,14 @@ export async function executeRenderJob(
         plan.ir.video.fps.numerator
     );
 
+    const hasStage5ReceiptMeta = Boolean(
+      finalPlan.ir.provenance.stage5Transformations ||
+        finalPlan.brandOverlay ||
+        finalPlan.captionStyleExtended ||
+        finalPlan.ir.video.platformTechnicalSpec ||
+        specSnapshot?.spec.stage5Processing
+    );
+
     const receiptPayload: RenderReceiptV1 = RenderReceiptV1Schema.parse({
       receiptVersion: "render-receipt.v1",
       jobId: currentJob.id,
@@ -580,9 +701,9 @@ export async function executeRenderJob(
       creatorOsOrigin: resolveCreatorOsOrigin(req.projectRepo, req.jobRepo, currentJob.projectId),
       determinism: {
         inputContentHash,
-        irHash: plan.ir.determinism.irHash || timeline.irHash,
-        styleHash: plan.styleHash,
-        renderInputHash: plan.renderInputHash,
+        irHash: finalPlan.ir.determinism.irHash || timeline.irHash,
+        styleHash: finalPlan.styleHash,
+        renderInputHash: finalPlan.renderInputHash,
         outputVideoSha256: finalMp4Info.sha256,
         outputAudioStemSha256,
       },
@@ -605,7 +726,7 @@ export async function executeRenderJob(
         captionsSrtPath,
       },
       metrics: {
-        totalFrames: plan.ir.video.totalFrames,
+        totalFrames: finalPlan.ir.video.totalFrames,
         expectedDurationMs,
         fileSizeBytes: finalMp4Info.bytes,
         stageTimingsMs: {
@@ -617,6 +738,27 @@ export async function executeRenderJob(
         },
       },
       qcReport: qcResult.report,
+      ...(hasStage5ReceiptMeta
+        ? {
+            stage5Processing: SafeMetadataRecordSchema.parse({
+              preRenderQcPassed: preQc.passed,
+              preRenderWarningsCount: preQc.warnings.length,
+              encodingApplied: {
+                crf: finalPlan.encoding.crf,
+                audioBitrate: finalPlan.encoding.audioBitrate,
+                targetIntegratedLufs: finalPlan.ir.audio.targetIntegratedLufs,
+              },
+              ...(finalPlan.ir.video.platformTechnicalSpec
+                ? { platformTechnicalSpec: finalPlan.ir.video.platformTechnicalSpec }
+                : {}),
+              ...(finalPlan.brandOverlay ? { brandOverlayApplied: true } : {}),
+              ...(finalPlan.captionStyleExtended ? { captionStyleExtendedApplied: true } : {}),
+              ...(finalPlan.ir.provenance.stage5Transformations
+                ? { transformations: finalPlan.ir.provenance.stage5Transformations }
+                : {}),
+            }),
+          }
+        : {}),
       completedAt: nowCommittedIso,
     });
 

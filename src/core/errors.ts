@@ -87,7 +87,9 @@ export type EngineErrorCode =
   | "ERR_QC_LUFS_OUT_OF_RANGE"
   | "ERR_QC_AUDIO_CLIPPING"
   | "ERR_PROCESS_INTERRUPTED"
-  | "ERR_JOB_CANCELLED";
+  | "ERR_JOB_CANCELLED"
+  | "ERR_MEDIA_ANALYSIS_FAILED"
+  | "ERR_PROVIDER_UNAVAILABLE";
 
 export interface StructuredEngineError {
   code: EngineErrorCode;

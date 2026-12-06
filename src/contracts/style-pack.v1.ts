@@ -113,7 +113,7 @@ export const StylePackV1Schema = z
     composition: z.strictObject({
       width: z.number().int().positive(),
       height: z.number().int().positive(),
-      aspectRatioLabel: z.enum(["9:16", "16:9", "1:1"]),
+      aspectRatioLabel: z.enum(["9:16", "4:5", "16:9", "1:1"]),
     }),
     typography: StyleTypographySchema,
     colors: StyleColorsSchema,
@@ -146,6 +146,13 @@ export type StylePackV1 = z.infer<typeof StylePackV1Schema>;
  * Validated allowlisted style overrides applied deterministically atop a base StylePack.
  */
 export const StyleOverridesV1Schema = z.strictObject({
+  composition: z
+    .strictObject({
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      aspectRatioLabel: z.enum(["9:16", "4:5", "16:9", "1:1"]),
+    })
+    .optional(),
   typography: StyleTypographySchema.omit({ typeScale: true })
     .partial()
     .extend({

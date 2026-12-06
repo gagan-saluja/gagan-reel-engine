@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { NonEmptyStringSchema, containsUnsafeMarkupOrCode, type SegmentMode } from "../contracts/index.js";
+import {
+  ImageMotionPresetSchema,
+  MotionPresetIdSchema,
+  NonEmptyStringSchema,
+  SubjectTrackKeyframeSchema,
+  containsUnsafeMarkupOrCode,
+  type SegmentMode,
+} from "../contracts/index.js";
 import { EngineError } from "../core/errors.js";
 
 /**
@@ -16,6 +23,14 @@ const SafeSceneString = z.string().refine((s) => !containsUnsafeMarkupOrCode(s),
 const SafeNonEmptySceneString = NonEmptyStringSchema.refine(
   (s) => !containsUnsafeMarkupOrCode(s),
   { message: "Scene text prop contains unsafe code/markup pattern." }
+);
+
+const QuarterTurnRotationSchema = z.number().finite().refine(
+  (deg) => {
+    const mod = ((deg % 360) + 360) % 360;
+    return mod === 0 || mod === 90 || mod === 180 || mod === 270;
+  },
+  { message: "rotationDeg must be an exact quarter-turn multiple of 90 (0, 90, 180, 270)." }
 );
 
 export interface SceneAssetDependency {
@@ -36,6 +51,7 @@ const HookKineticTitlePropsSchema = z.strictObject({
   eyebrow: SafeSceneString.optional(),
   subheadline: SafeSceneString.optional(),
   emphasisWord: SafeSceneString.optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
 });
 
 const NarrationCaptionCardPropsSchema = z.strictObject({
@@ -43,6 +59,7 @@ const NarrationCaptionCardPropsSchema = z.strictObject({
   body: SafeSceneString.optional(),
   badge: SafeSceneString.optional(),
   highlightPhrase: SafeSceneString.optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
 });
 
 const InfographicProcessStepsPropsSchema = z.strictObject({
@@ -57,6 +74,8 @@ const InfographicProcessStepsPropsSchema = z.strictObject({
     .min(1)
     .max(8),
   activeStepIndex: z.number().int().nonnegative().optional(),
+  showProgressBar: z.boolean().optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
 });
 
 const MetricHighlightPropsSchema = z.strictObject({
@@ -65,6 +84,7 @@ const MetricHighlightPropsSchema = z.strictObject({
   unit: SafeSceneString.optional(),
   delta: SafeSceneString.optional(),
   caption: SafeSceneString.optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
 });
 
 const DataStatComparisonPropsSchema = z.strictObject({
@@ -74,6 +94,7 @@ const DataStatComparisonPropsSchema = z.strictObject({
   rightLabel: SafeNonEmptySceneString,
   rightValue: SafeNonEmptySceneString,
   highlightSide: z.enum(["left", "right", "none"]).optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
 });
 
 const MediaAssetShowcasePropsSchema = z.strictObject({
@@ -82,12 +103,19 @@ const MediaAssetShowcasePropsSchema = z.strictObject({
   caption: SafeSceneString.optional(),
   fitMode: z.enum(["cover", "contain"]).default("cover"),
   muted: z.boolean().default(true),
+  objectPositionXPct: z.number().finite().min(0).max(100).optional(),
+  objectPositionYPct: z.number().finite().min(0).max(100).optional(),
+  imageMotion: ImageMotionPresetSchema.optional(),
+  rotationDeg: QuarterTurnRotationSchema.optional(),
+  subjectKeyframes: z.array(SubjectTrackKeyframeSchema).optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
 });
 
 const TextEmphasisCardPropsSchema = z.strictObject({
   statement: SafeNonEmptySceneString,
   supportingLine: SafeSceneString.optional(),
   tone: z.enum(["neutral", "accent", "warning", "success"]).default("neutral"),
+  motionPreset: MotionPresetIdSchema.optional(),
 });
 
 const PauseBeatPropsSchema = z.strictObject({
@@ -99,6 +127,63 @@ const CtaEndcardPropsSchema = z.strictObject({
   headline: SafeNonEmptySceneString,
   ctaText: SafeNonEmptySceneString,
   handle: SafeSceneString.optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
+});
+
+const DataChartScenePropsSchema = z.strictObject({
+  chartType: z.enum(["bar", "line", "progress_ring"]),
+  heading: SafeNonEmptySceneString,
+  unit: SafeSceneString.optional(),
+  points: z
+    .array(
+      z.strictObject({
+        label: SafeNonEmptySceneString,
+        value: z.number().finite(),
+        highlight: z.boolean().optional(),
+      })
+    )
+    .min(2)
+    .max(8),
+  caption: SafeSceneString.optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
+});
+
+const CollageGridScenePropsSchema = z.strictObject({
+  layout: z.enum(["2up_vertical", "2up_horizontal", "3up_grid", "4up_grid"]),
+  heading: SafeSceneString.optional(),
+  tiles: z
+    .array(
+      z.strictObject({
+        assetId: NonEmptyStringSchema,
+        label: SafeSceneString.optional(),
+        fitMode: z.enum(["cover", "contain"]).default("cover"),
+        objectPositionXPct: z.number().finite().min(0).max(100).optional(),
+        objectPositionYPct: z.number().finite().min(0).max(100).optional(),
+        rotationDeg: QuarterTurnRotationSchema.optional(),
+      })
+    )
+    .min(2)
+    .max(4),
+  caption: SafeSceneString.optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
+});
+
+const LocationBadgeCardPropsSchema = z.strictObject({
+  placeName: SafeNonEmptySceneString,
+  regionLabel: SafeSceneString.optional(),
+  coordinatesLabel: SafeSceneString.optional(),
+  calloutText: SafeSceneString.optional(),
+  pins: z
+    .array(
+      z.strictObject({
+        label: SafeNonEmptySceneString,
+        xPct: z.number().finite().min(5).max(95),
+        yPct: z.number().finite().min(5).max(95),
+      })
+    )
+    .max(6)
+    .optional(),
+  motionPreset: MotionPresetIdSchema.optional(),
 });
 
 const REGISTERED_SCENES: SceneDefinition[] = [
@@ -169,6 +254,38 @@ const REGISTERED_SCENES: SceneDefinition[] = [
     supportedSegmentModes: ["voice_over", "talking_head", "text_card", "custom"],
     minRecommendedDurationMs: 600,
     propsSchema: CtaEndcardPropsSchema,
+  },
+  {
+    sceneType: "data-chart-scene",
+    supportedSegmentModes: ["voice_over", "text_card", "carousel_slide", "custom"],
+    minRecommendedDurationMs: 800,
+    propsSchema: DataChartScenePropsSchema,
+  },
+  {
+    sceneType: "collage-grid-scene",
+    supportedSegmentModes: [
+      "b_roll",
+      "image_screenshot",
+      "carousel_slide",
+      "product_demo",
+      "voice_over",
+      "custom",
+    ],
+    minRecommendedDurationMs: 800,
+    propsSchema: CollageGridScenePropsSchema,
+    extractAssetDependencies: (props) => {
+      const tiles = Array.isArray(props.tiles) ? props.tiles : [];
+      return tiles.map((tile) => ({
+        assetId: String((tile as { assetId?: unknown }).assetId ?? ""),
+        allowedKinds: ["image", "video"] as const,
+      }));
+    },
+  },
+  {
+    sceneType: "location-badge-card",
+    supportedSegmentModes: ["voice_over", "text_card", "b_roll", "carousel_slide", "custom"],
+    minRecommendedDurationMs: 600,
+    propsSchema: LocationBadgeCardPropsSchema,
   },
 ];
 

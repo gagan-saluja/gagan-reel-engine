@@ -131,6 +131,8 @@ export function buildRemotionInputProps(plan: RenderPlanV1): ReelCompositionInpu
       format: f.format,
     })),
     assetSrcMap,
+    ...(plan.brandOverlay ? { brandOverlay: plan.brandOverlay } : {}),
+    ...(plan.captionStyleExtended ? { captionStyleExtended: plan.captionStyleExtended } : {}),
   };
 }
 

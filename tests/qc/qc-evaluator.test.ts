@@ -144,7 +144,8 @@ test("evaluateQcMetrics passes compliant output and separates PTS from edit-list
 
   assert.equal(res.report.passed, true);
   assert.equal(res.errors.length, 0);
-  assert.equal(res.report.checks.length, 8);
+  assert.equal(res.report.checks.length, 9);
+  assert.ok(res.report.checks.some((c) => c.checkType === "audio_clipping" && c.passed));
   assert.ok(res.report.checks.every((c) => c.passed));
   assert.equal(res.report.avSyncOffsetMs, 0);
   assert.equal(res.report.audioStream?.initialPadding, 1024);

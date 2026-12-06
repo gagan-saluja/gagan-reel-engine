@@ -1,6 +1,8 @@
 import React from "react";
 import { AbsoluteFill, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import type { ImageMotionPreset, SubjectTrackKeyframe } from "../../contracts/index.js";
 import type { StagedVisualAssetRef } from "../types";
+import { computeMediaFramingStyle } from "./MotionPrimitives";
 import { SceneCanvas, type SceneVisualContext } from "./SceneFrameLayout";
 
 export interface MediaAssetShowcaseProps {
@@ -9,6 +11,11 @@ export interface MediaAssetShowcaseProps {
   caption?: string;
   fitMode?: "cover" | "contain";
   muted?: boolean;
+  objectPositionXPct?: number;
+  objectPositionYPct?: number;
+  imageMotion?: ImageMotionPreset;
+  rotationDeg?: number;
+  subjectKeyframes?: SubjectTrackKeyframe[];
 }
 
 export const MediaAssetShowcaseScene: React.FC<{
@@ -17,7 +24,7 @@ export const MediaAssetShowcaseScene: React.FC<{
   assetSrcMap: Record<string, StagedVisualAssetRef>;
 }> = ({ props, ctx, assetSrcMap }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, durationInFrames } = useVideoConfig();
   const asset = assetSrcMap[props.assetId];
   if (!asset) {
     throw new Error(`Missing staged visual asset '${props.assetId}' in Remotion inputProps.`);
@@ -25,10 +32,21 @@ export const MediaAssetShowcaseScene: React.FC<{
 
   const fit = props.fitMode ?? "contain";
   const src = staticFile(asset.stagedRelPath);
+  const mediaStyle = computeMediaFramingStyle({
+    frame,
+    fps,
+    durationInFrames,
+    fitMode: fit,
+    imageMotion: props.imageMotion,
+    objectPositionXPct: props.objectPositionXPct,
+    objectPositionYPct: props.objectPositionYPct,
+    rotationDeg: props.rotationDeg,
+    subjectKeyframes: props.subjectKeyframes,
+  });
 
   const renderMediaContent = () => {
     if (asset.mediaKind !== "video") {
-      return <Img src={src} style={{ width: "100%", height: "100%", objectFit: fit }} />;
+      return <Img src={src} style={mediaStyle} />;
     }
 
     const videoEl = (
@@ -36,7 +54,7 @@ export const MediaAssetShowcaseScene: React.FC<{
         src={src}
         muted
         volume={0}
-        style={{ width: "100%", height: "100%", objectFit: fit }}
+        style={mediaStyle}
       />
     );
 
@@ -78,11 +96,12 @@ export const MediaAssetShowcaseScene: React.FC<{
           minHeight: 320,
           borderRadius: ctx.style.spacing.borderRadiusPx,
           overflow: "hidden",
+          containerType: "size",
           backgroundColor: ctx.style.colors.surface,
           border: `${ctx.style.infographic.strokeWidthPx}px solid ${ctx.style.colors.surfaceElevated}`,
         }}
       >
-        <AbsoluteFill>{renderMediaContent()}</AbsoluteFill>
+        <AbsoluteFill style={{ overflow: "hidden" }}>{renderMediaContent()}</AbsoluteFill>
       </div>
 
       {props.caption ? (

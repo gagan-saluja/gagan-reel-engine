@@ -340,3 +340,33 @@ export async function inspectMediaWithFfprobe(
     rawJson: JSON.stringify(parsed),
   };
 }
+
+const FFPROBE_VERSION_CACHE = new Map<string, string>();
+
+export async function getFfprobeVersionString(
+  options?: InspectMediaOptions
+): Promise<string> {
+  const bin = options?.ffprobeBin ?? "ffprobe";
+  const timeoutMs = options?.timeoutMs ?? 10_000;
+  const executor = options?.executor ?? defaultFfprobeExecutor;
+
+  if (!options?.executor && FFPROBE_VERSION_CACHE.has(bin)) {
+    return FFPROBE_VERSION_CACHE.get(bin)!;
+  }
+
+  try {
+    const res = await executor(bin, ["-version"], timeoutMs);
+    if (res.exitCode !== 0) {
+      return "unknown";
+    }
+    const firstLine = res.stdout.split(/\r?\n/)[0] ?? "";
+    const match = firstLine.match(/ffprobe version\s+([^\s]+)/i);
+    const ver = match ? match[1]! : firstLine.trim() || "unknown";
+    if (!options?.executor) {
+      FFPROBE_VERSION_CACHE.set(bin, ver);
+    }
+    return ver;
+  } catch {
+    return "unknown";
+  }
+}

@@ -1,9 +1,16 @@
+import { alignSceneBoundariesToBeats } from "../audio/beats.js";
 import {
   EngineProjectSpecV1Schema,
   SafeMetadataRecordSchema,
   SpeechAlignmentV1Schema,
   TimelineIRV1Schema,
+  type BeatAnalysisV1,
+  type CaptionStyleExtendedConfig,
   type EngineProjectSpecV1,
+  type MotionPresetId,
+  type PlatformTechnicalSpec,
+  type ReframePlanV1,
+  type RenderBrandOverlayConfig,
   type ResolvedStyleSnapshotV1,
   type SafeJsonValue,
   type SpeechAlignmentV1,
@@ -12,7 +19,7 @@ import {
   type TimelineIRV1,
 } from "../contracts/index.js";
 import { EngineError } from "../core/errors.js";
-import { computeDeterministicInputHash, hashTimelineIrPayload } from "../core/hashing.js";
+import { computeDeterministicInputHash, hashTimelineIrPayload, sha256Canonical } from "../core/hashing.js";
 import {
   AUDIO_SAMPLE_RATE_HZ,
   audioSamplesToFrames,
@@ -41,6 +48,7 @@ export const TIMELINE_COMPILER_VERSION = "2.0.0" as const;
 export interface CompileTimelineInput {
   spec: EngineProjectSpecV1;
   speechAlignment?: SpeechAlignmentV1 | null;
+  speechAlignmentId?: string | null;
   styleOverrides?: StyleOverridesV1 | null;
   resolvedStyleSnapshot?: ResolvedStyleSnapshotV1;
   customStylePacks?: ReadonlyMap<string, StylePackV1>;
@@ -49,6 +57,17 @@ export interface CompileTimelineInput {
   compilerVersion?: string;
   transitionOverlapPolicy?: "non_overlapping_cuts" | "overlap_subtracted";
   durationConsistencyToleranceRatio?: number;
+  /** Optional explicit motion preset override or opt-in profile default motion application. */
+  motionPresetOverride?: MotionPresetId;
+  applyProfileDefaultMotionPreset?: boolean;
+  /** Optional render-affecting overlays & delivery technical specs bound into timeline & IR identity. */
+  brandOverlay?: RenderBrandOverlayConfig | null;
+  captionStyleExtended?: CaptionStyleExtendedConfig | null;
+  platformTechnicalSpec?: PlatformTechnicalSpec | null;
+  /** Optional Stage 5 precomputed beat analysis & reframe plans integrated when enabled. */
+  beatAnalysis?: BeatAnalysisV1 | null;
+  reframePlansByAssetId?: ReadonlyMap<string, ReframePlanV1>;
+  stage5Transformations?: Record<string, SafeJsonValue>;
 }
 
 export type TimelineDiagnostic = TimelineIRV1["diagnostics"][number];
@@ -371,9 +390,37 @@ export function compileProjectTimeline(input: CompileTimelineInput): CompileTime
     }
 
     try {
+      const stage5Motion =
+        input.motionPresetOverride ??
+        spec.stage5Processing?.defaultMotionPreset ??
+        (input.applyProfileDefaultMotionPreset ? profile.defaultMotionPreset : undefined);
+
+      const mergedDirectiveProps: Record<string, unknown> = { ...dir.props };
+
+      if (stage5Motion && dir.sceneType !== "pause-beat" && mergedDirectiveProps.motionPreset === undefined) {
+        mergedDirectiveProps.motionPreset = stage5Motion;
+      }
+
+      if (dir.sceneType === "media-asset-showcase" && input.reframePlansByAssetId) {
+        const refAssetId = typeof mergedDirectiveProps.assetId === "string" ? mergedDirectiveProps.assetId : null;
+        const rp = refAssetId ? input.reframePlansByAssetId.get(refAssetId) : undefined;
+        if (rp) {
+          mergedDirectiveProps.fitMode = rp.fitMode;
+          mergedDirectiveProps.objectPositionXPct = rp.objectPositionPct.x;
+          mergedDirectiveProps.objectPositionYPct = rp.objectPositionPct.y;
+          const cssRot = rp.cssRotationDeg ?? 0;
+          if (cssRot !== 0 && mergedDirectiveProps.rotationDeg === undefined) {
+            mergedDirectiveProps.rotationDeg = cssRot;
+          }
+          if (rp.keyframes.length > 0 && mergedDirectiveProps.subjectKeyframes === undefined) {
+            mergedDirectiveProps.subjectKeyframes = rp.keyframes;
+          }
+        }
+      }
+
       const checked = validateSceneDirectiveAgainstRegistry(
         dir.sceneType,
-        dir.props,
+        mergedDirectiveProps,
         input.customScenes
       );
       if (spec.segments.length > 0) {
@@ -826,6 +873,64 @@ export function compileProjectTimeline(input: CompileTimelineInput): CompileTime
 
       cur.transitionOut = { type: tr.type, durationFrames: trFrames };
       nxt.transitionIn = { type: tr.type, durationFrames: trFrames };
+    }
+  }
+
+  // Optional Stage 5 Beat-Aligned Scene Boundary Snapping (confidence-gated & speech/overlap safe)
+  let appliedBeatSnapsCount = 0;
+  let beatSnapStatus: string | null = null;
+  if (input.beatAnalysis && spec.stage5Processing?.beatAlignment?.enabled) {
+    const beatCfg = spec.stage5Processing.beatAlignment;
+    const minFramesFromProfile = beatCfg.minSceneFrames ?? Math.max(6, Math.round((profile.fps.numerator / profile.fps.denominator) * 0.4));
+    const overlapsAfter = scenes.map((s) => s.transitionOut?.durationFrames ?? 0);
+    const protectedFrames: Array<{ startFrame: number; endFrame: number }> = [];
+
+    if (beatCfg.respectSpeechPhrases !== false && speechAlignment) {
+      for (const p of speechAlignment.phrases) {
+        if (p.startMs !== null && p.endMs !== null && p.endMs > narrationWindowStartMs) {
+          const sf = integerMsToFrames(Math.max(0, p.startMs - narrationWindowStartMs), profile.fps, "floor");
+          const ef = integerMsToFrames(Math.max(0, p.endMs - narrationWindowStartMs), profile.fps, "ceil");
+          if (ef > sf) {
+            protectedFrames.push({ startFrame: sf, endFrame: ef });
+          }
+        }
+      }
+    }
+
+    const snapRes = alignSceneBoundariesToBeats({
+      boundaryFrames: scenes.map((s) => s.endFrame),
+      beatsMs: input.beatAnalysis.beatsMs,
+      fps: profile.fps,
+      maxSnapDeltaMs: beatCfg.maxSnapDeltaMs ?? 240,
+      minSceneFrames: minFramesFromProfile,
+      transitionOverlapsAfter: overlapsAfter,
+      protectedSpeechRangesFrames: protectedFrames,
+      confidence: input.beatAnalysis.confidence,
+      minConfidence: beatCfg.minConfidence ?? 0.45,
+    });
+
+    if (snapRes.skippedReason) {
+      beatSnapStatus = snapRes.skippedReason;
+      diagnostics.push({
+        severity: "warning",
+        code: "BEAT_ALIGNMENT_SKIPPED",
+        message: `Beat snapping skipped safely (${snapRes.skippedReason}); retained deterministic speech/anchor boundaries.`,
+      });
+    } else if (snapRes.snaps.length > 0) {
+      appliedBeatSnapsCount = snapRes.snaps.length;
+      beatSnapStatus = `snapped_${snapRes.snaps.length}_boundaries`;
+      for (let i = 0; i < scenes.length - 1; i++) {
+        const snappedEnd = snapRes.adjustedBoundaries[i]!;
+        const overlap = overlapsAfter[i] ?? 0;
+        const cur = scenes[i]!;
+        const nxt = scenes[i + 1]!;
+        cur.endFrame = snappedEnd;
+        cur.durationFrames = cur.endFrame - cur.startFrame;
+        nxt.startFrame = snappedEnd - overlap;
+        nxt.durationFrames = nxt.endFrame - nxt.startFrame;
+      }
+    } else {
+      beatSnapStatus = "no_eligible_snaps_within_constraints";
     }
   }
 
@@ -1348,7 +1453,39 @@ export function compileProjectTimeline(input: CompileTimelineInput): CompileTime
     }
   }
 
-  // 10. Compute deterministic hashes and finalize TimelineIRV1
+  const effectiveBrandOverlay = input.brandOverlay ?? spec.stage5Processing?.brandOverlay ?? null;
+  const effectiveCaptionExt = input.captionStyleExtended ?? spec.stage5Processing?.captionStyleExtended ?? null;
+  const effectivePlatformTech = input.platformTechnicalSpec ?? null;
+  const effectiveMotionPreset =
+    input.motionPresetOverride ??
+    spec.stage5Processing?.defaultMotionPreset ??
+    (input.applyProfileDefaultMotionPreset ? profile.defaultMotionPreset : undefined);
+  const resolvedTargetLufs =
+    effectivePlatformTech?.targetIntegratedLufs ?? profile.targetIntegratedLufs;
+  const resolvedMaxTruePeak = Math.min(
+    0,
+    effectivePlatformTech?.maxTruePeakDbtp ?? profile.targetTruePeakDbtp
+  );
+  const hasStage5TransformMeta = Boolean(
+    input.stage5Transformations ||
+      beatSnapStatus ||
+      input.reframePlansByAssetId?.size ||
+      speechAlignment?.transformProvenance
+  );
+  const combinedStage5Transforms: Record<string, SafeJsonValue> | undefined = hasStage5TransformMeta
+    ? {
+        ...(input.stage5Transformations ?? {}),
+        ...(beatSnapStatus ? { beatSnapStatus, appliedBeatSnapsCount } : {}),
+        ...(input.reframePlansByAssetId?.size
+          ? { reframedAssetIds: [...input.reframePlansByAssetId.keys()].sort() }
+          : {}),
+        ...(speechAlignment?.transformProvenance
+          ? { silenceTransform: speechAlignment.transformProvenance }
+          : {}),
+      }
+    : undefined;
+
+  // 10. Compute deterministic canonical compilation identity covering EVERY material dependency
   const { sha256: inputContentHash } = computeDeterministicInputHash({
     spec: {
       ...spec,
@@ -1358,12 +1495,45 @@ export function compileProjectTimeline(input: CompileTimelineInput): CompileTime
       ? {
           schemaVersion: speechAlignment.schemaVersion,
           audioAssetSha256: speechAlignment.audioAssetSha256,
+          audioDurationMs: speechAlignment.audioDurationMs,
+          alignmentInputHash: speechAlignment.alignmentInputHash ?? null,
           scriptHash: speechAlignment.scriptHash,
+          transformProvenance: speechAlignment.transformProvenance ?? null,
           words: speechAlignment.words,
           phrases: speechAlignment.phrases,
         }
       : null,
-    compilerVersion: `${compilerVersion}::${resolvedStyle.styleHash}::${transitionOverlapPolicy}`,
+    compilerVersion: JSON.stringify({
+      compilerVersion,
+      styleHash: resolvedStyle.styleHash,
+      transitionOverlapPolicy,
+      speechAlignmentId: input.speechAlignmentId ?? null,
+      resolvedProfile: {
+        id: profile.id,
+        width: profile.width,
+        height: profile.height,
+        fps: profile.fps,
+        targetIntegratedLufs: resolvedTargetLufs,
+        targetTruePeakDbtp: resolvedMaxTruePeak,
+        defaultCaptionPlacement: profile.defaultCaptionPlacement ?? null,
+        defaultMotionPreset: effectiveMotionPreset ?? profile.defaultMotionPreset ?? null,
+        requireCta: Boolean(profile.requireCta),
+      },
+      brandOverlay: effectiveBrandOverlay,
+      captionStyleExtended: effectiveCaptionExt,
+      platformTechnicalSpec: effectivePlatformTech,
+      beatAnalysisSha: input.beatAnalysis
+        ? sha256Canonical(input.beatAnalysis).sha256
+        : null,
+      reframePlanSha:
+        input.reframePlansByAssetId && input.reframePlansByAssetId.size > 0
+          ? sha256Canonical(
+              [...input.reframePlansByAssetId.entries()].sort((a, b) =>
+                a[0].localeCompare(b[0])
+              )
+            ).sha256
+          : null,
+    }),
   });
 
   const draftIr: TimelineIRV1 = {
@@ -1384,13 +1554,18 @@ export function compileProjectTimeline(input: CompileTimelineInput): CompileTime
       stylePackId: resolvedStyle.baseStylePackId,
       styleHash: resolvedStyle.styleHash,
       backgroundColor: resolvedStyle.resolved.colors.background,
+      productionProfileId: profile.id,
+      ...(effectiveMotionPreset ? { defaultMotionPreset: effectiveMotionPreset } : {}),
+      ...(effectiveBrandOverlay ? { brandOverlay: effectiveBrandOverlay } : {}),
+      ...(effectiveCaptionExt ? { captionStyleExtended: effectiveCaptionExt } : {}),
+      ...(effectivePlatformTech ? { platformTechnicalSpec: effectivePlatformTech } : {}),
     },
     audio: {
       sampleRateHz: AUDIO_SAMPLE_RATE_HZ,
       channels: profile.audioChannels,
       totalSamples,
-      targetIntegratedLufs: profile.targetIntegratedLufs,
-      targetTruePeakDbtp: profile.targetTruePeakDbtp,
+      targetIntegratedLufs: resolvedTargetLufs,
+      targetTruePeakDbtp: resolvedMaxTruePeak,
     },
     scenes,
     captions,
@@ -1403,6 +1578,12 @@ export function compileProjectTimeline(input: CompileTimelineInput): CompileTime
       productionPlanId: spec.origin.productionPlanId ?? null,
       segmentToSceneMap,
       sceneToSegmentMap,
+      ...(input.speechAlignmentId !== undefined
+        ? { speechAlignmentId: input.speechAlignmentId }
+        : {}),
+      ...(combinedStage5Transforms
+        ? { stage5Transformations: SafeMetadataRecordSchema.parse(combinedStage5Transforms) }
+        : {}),
     },
     diagnostics,
   };
@@ -1461,6 +1642,9 @@ export function compileAndPersistTimeline(input: {
 
   const compiled = compileProjectTimeline({
     ...input.compileInput,
+    ...(input.speechAlignmentId !== undefined && input.compileInput.speechAlignmentId === undefined
+      ? { speechAlignmentId: input.speechAlignmentId }
+      : {}),
     resolvedStyleSnapshot: snapshot,
   });
 

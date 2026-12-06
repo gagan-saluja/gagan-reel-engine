@@ -1,5 +1,12 @@
 import { z } from "zod";
 import {
+  CaptionStyleExtendedConfigSchema,
+  MotionPresetIdSchema,
+  PlatformTechnicalSpecSchema,
+  RenderBrandOverlayConfigSchema,
+} from "./brand-kit.v1.js";
+import { IntervalMsSchema } from "./intelligence.v1.js";
+import {
   AttestationStatusSchema,
   LanguageSchema,
   NonEmptyStringSchema,
@@ -61,6 +68,68 @@ const SfxAnchorSchema = z.discriminatedUnion("kind", [
     timelineMs: z.number().int().nonnegative(),
   }),
 ]);
+
+export const Stage5ProcessingConfigSchema = z.strictObject({
+  silenceCompression: z
+    .strictObject({
+      enabled: z.boolean(),
+      minRemovableSilenceMs: z.number().int().positive().optional(),
+      targetCompressedGapMs: z.number().int().nonnegative().optional(),
+      wordEdgePaddingMs: z.number().int().nonnegative().optional(),
+      phrasePausePolicy: z
+        .enum(["cap_intra_phrase", "preserve_intra_phrase", "allow_all"])
+        .optional(),
+      maxIntraPhrasePauseMs: z.number().int().positive().optional(),
+      protectedIntervalsMs: z.array(IntervalMsSchema).optional(),
+    })
+    .optional(),
+  audioEnhancement: z
+    .strictObject({
+      enabled: z.boolean(),
+      preset: z.enum(["clean_voice", "broadcast_warm", "light_denoise"]).optional(),
+    })
+    .optional(),
+  beatAlignment: z
+    .strictObject({
+      enabled: z.boolean(),
+      audioAssetId: NonEmptyStringSchema.optional(),
+      maxSnapDeltaMs: z.number().int().positive().optional(),
+      minSceneFrames: z.number().int().positive().optional(),
+      minConfidence: z.number().finite().min(0).max(1).optional(),
+      respectSpeechPhrases: z.boolean().optional(),
+    })
+    .optional(),
+  reframing: z
+    .strictObject({
+      enabled: z.boolean(),
+      preferredFitMode: z.enum(["auto", "cover", "contain"]).optional(),
+      safeAreaProtected: z.boolean().optional(),
+      focalOverridePct: z
+        .strictObject({
+          xPct: z.number().finite().min(0).max(100),
+          yPct: z.number().finite().min(0).max(100),
+        })
+        .nullable()
+        .optional(),
+      sourceAlreadyAutoOriented: z.boolean().optional(),
+    })
+    .optional(),
+  preRenderQc: z
+    .strictObject({
+      enforce: z.boolean().optional(),
+      allowCreativeBlackOrFreeze: z.boolean().optional(),
+      allowIntentionalLetterbox: z.boolean().optional(),
+      allowAssetRepetition: z.boolean().optional(),
+    })
+    .optional(),
+  platformPresetKey: PlatformTechnicalSpecSchema.shape.platformKey,
+  brandKitId: NonEmptyStringSchema.optional(),
+  brandKitVersion: z.number().int().positive().optional(),
+  brandOverlay: RenderBrandOverlayConfigSchema.optional(),
+  captionStyleExtended: CaptionStyleExtendedConfigSchema.optional(),
+  defaultMotionPreset: MotionPresetIdSchema.optional(),
+});
+export type Stage5ProcessingConfig = z.infer<typeof Stage5ProcessingConfigSchema>;
 
 export const EngineProjectSpecV1Schema = z
   .strictObject({
@@ -205,6 +274,8 @@ export const EngineProjectSpecV1Schema = z
       maxWordsPerLine: z.number().int().positive(),
       maxLinesPerCue: z.number().int().positive(),
     }),
+
+    stage5Processing: Stage5ProcessingConfigSchema.optional(),
   })
   .superRefine((spec, ctx) => {
     if (spec.runMode === "draft_preview" && spec.origin.attestationStatus === "verified") {

@@ -116,6 +116,7 @@ export function resolveStylePack(input: {
 
   const mergedCandidate: StylePackV1 = {
     ...basePack,
+    composition: validatedOverrides?.composition ?? basePack.composition,
     typography: validatedOverrides?.typography
       ? {
           ...mergeOptionalSection(basePack.typography, {

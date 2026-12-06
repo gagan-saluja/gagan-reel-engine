@@ -113,8 +113,29 @@ export function runMigrations(
         db.exec("PRAGMA foreign_keys = OFF;");
       }
 
+      let wasAlreadyApplied = false;
       try {
         withTransaction(db, () => {
+          const lockedCheck = db
+            .prepare("SELECT checksum_sha256 FROM schema_migrations WHERE version = ?")
+            .get(file) as { checksum_sha256: string } | undefined;
+
+          if (lockedCheck !== undefined) {
+            if (lockedCheck.checksum_sha256 !== checksum) {
+              throw new EngineError({
+                code: "ERR_DB_MIGRATION_FAILED",
+                category: "database",
+                stage: "db",
+                retryable: false,
+                message: `Migration '${file}' checksum mismatch: applied database checksum does not match file on disk.`,
+                remediation: "Never edit already-applied migrations; add a new forward migration instead.",
+                details: { file, expectedChecksum: lockedCheck.checksum_sha256, actualChecksum: checksum },
+              });
+            }
+            wasAlreadyApplied = true;
+            return;
+          }
+
           db.exec(sql);
           if (needsFkDisable) {
             const fkViolations = db.prepare("PRAGMA foreign_key_check;").all() as unknown[];
@@ -139,7 +160,11 @@ export function runMigrations(
         }
       }
 
-      applied.push(file);
+      if (wasAlreadyApplied) {
+        alreadyApplied.push(file);
+      } else {
+        applied.push(file);
+      }
     } catch (err) {
       if (err instanceof EngineError) {
         throw err;

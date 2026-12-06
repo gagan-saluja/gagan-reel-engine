@@ -4,6 +4,7 @@ import {
   IsoDatetimeSchema,
   NonEmptyStringSchema,
   RunModeSchema,
+  SafeMetadataRecordSchema,
   Sha256HexSchema,
 } from "./common.js";
 
@@ -60,6 +61,10 @@ export const QcCheckTypeSchema = z.enum([
   "stream_format",
   "visual_frames",
   "audio_silence",
+  "freeze_frames",
+  "letterbox_bars",
+  "audio_clipping",
+  "timeline_content",
 ]);
 export type QcCheckType = z.infer<typeof QcCheckTypeSchema>;
 
@@ -146,6 +151,7 @@ export const RenderReceiptV1Schema = z
       stageTimingsMs: z.record(z.string(), z.number().finite().nonnegative()),
     }),
     qcReport: QcReportSchema,
+    stage5Processing: SafeMetadataRecordSchema.optional(),
     completedAt: IsoDatetimeSchema,
   })
   .superRefine((receipt, ctx) => {

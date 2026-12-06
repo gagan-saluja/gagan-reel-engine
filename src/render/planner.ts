@@ -12,6 +12,7 @@ import type { AssetRepository, AssetRecord } from "../db/repositories/asset-repo
 import type { StyleRepository } from "../db/repositories/style-repo.js";
 import { validateSceneDirectiveAgainstRegistry, type SceneDefinition } from "../registry/index.js";
 import { listBuiltInStylePacks } from "../styles/index.js";
+import type { ReelCompositionInputProps } from "../remotion/types.js";
 import { resolveAndVerifyStyleFonts, type LocalFontFaceSpec } from "./fonts.js";
 
 export const STAGE3_RENDERER_VERSION = "3.0.0" as const;
@@ -26,6 +27,13 @@ export const SUPPORTED_STAGE3_SCENE_TYPES = [
   "text-emphasis-card",
   "pause-beat",
   "cta-endcard",
+] as const;
+
+export const SUPPORTED_BUILT_IN_SCENE_TYPES = [
+  ...SUPPORTED_STAGE3_SCENE_TYPES,
+  "data-chart-scene",
+  "collage-grid-scene",
+  "location-badge-card",
 ] as const;
 
 export const EncodingConfigSchema = z.strictObject({
@@ -68,6 +76,13 @@ export interface RenderPlanV1 {
   audioAssetMap: Map<string, ResolvedMediaDependency>;
   allAssets: ResolvedMediaDependency[];
   encoding: EncodingConfig;
+  brandOverlay?: ReelCompositionInputProps["brandOverlay"];
+  captionStyleExtended?: ReelCompositionInputProps["captionStyleExtended"];
+  creativeExceptions?: {
+    allowCreativeBlackOrFreeze?: boolean;
+    allowIntentionalLetterbox?: boolean;
+    allowAssetRepetition?: boolean;
+  };
 }
 
 /**
@@ -150,6 +165,13 @@ export async function buildValidatedRenderPlan(input: {
   customFonts?: ReadonlyMap<string, readonly Omit<LocalFontFaceSpec, "publicRelPath">[]>;
   ffprobeOptions?: InspectMediaOptions;
   verifyAssetsWithFfprobe?: boolean;
+  brandOverlay?: ReelCompositionInputProps["brandOverlay"];
+  captionStyleExtended?: ReelCompositionInputProps["captionStyleExtended"];
+  creativeExceptions?: {
+    allowCreativeBlackOrFreeze?: boolean;
+    allowIntentionalLetterbox?: boolean;
+    allowAssetRepetition?: boolean;
+  };
 }): Promise<RenderPlanV1> {
   // 1. Validate TimelineIRV1 contract & irHash
   const parsedIr = TimelineIRV1Schema.safeParse(input.ir);
@@ -262,8 +284,12 @@ export async function buildValidatedRenderPlan(input: {
 
   // 4. Validate every scene's type/props & gather asset dependencies
   const supportedRenderers =
-    input.supportedSceneTypes ?? new Set<string>(SUPPORTED_STAGE3_SCENE_TYPES);
+    input.supportedSceneTypes ?? new Set<string>(SUPPORTED_BUILT_IN_SCENE_TYPES);
   const visualRequests = new Map<string, ReadonlyArray<"image" | "video">>();
+
+  const effectiveBrandOverlay = input.brandOverlay ?? ir.video.brandOverlay ?? undefined;
+  const effectiveCaptionExt =
+    input.captionStyleExtended ?? ir.video.captionStyleExtended ?? undefined;
 
   for (const scene of ir.scenes) {
     if (!supportedRenderers.has(scene.sceneType)) {
@@ -285,9 +311,20 @@ export async function buildValidatedRenderPlan(input: {
       visualRequests.set(dep.assetId, dep.allowedKinds);
     }
   }
+  if (effectiveBrandOverlay?.logoAssetId) {
+    visualRequests.set(effectiveBrandOverlay.logoAssetId, ["image"]);
+  }
 
-  // 5. Verify every required visual & audio asset via Stage 1.4 verifyStoredAsset
-  const encoding = EncodingConfigSchema.parse(input.encoding ?? {});
+  // 5. Verify every required visual & audio asset via Stage 1.4 verifyStoredAsset (honoring platformTechnicalSpec encoding defaults)
+  const encoding = EncodingConfigSchema.parse({
+    ...(ir.video.platformTechnicalSpec
+      ? {
+          crf: ir.video.platformTechnicalSpec.recommendedCrf,
+          audioBitrate: ir.video.platformTechnicalSpec.audioBitrate,
+        }
+      : {}),
+    ...(input.encoding ?? {}),
+  });
   const verifiedCache = new Map<string, ResolvedMediaDependency>();
   const visualAssetMap = new Map<string, ResolvedMediaDependency>();
   const audioAssetMap = new Map<string, ResolvedMediaDependency>();
@@ -416,13 +453,18 @@ export async function buildValidatedRenderPlan(input: {
     a.engineAssetId.localeCompare(b.engineAssetId)
   );
 
-  // 6. Compute canonical renderInputHash covering IR + style + assets + encoding + renderer version
+  // 6. Compute canonical renderInputHash covering IR + style + fonts + assets + encoding + ALL render-time overlays/settings
   const renderInputHash = sha256Canonical({
     rendererVersion: STAGE3_RENDERER_VERSION,
     irHash: ir.determinism.irHash,
     styleHash: resolvedStyleHash,
+    fonts: fonts.map((f) => ({ family: f.family, weight: f.weight, style: f.style })),
     assets: allAssets.map((a) => ({ id: a.engineAssetId, sha256: a.sha256 })),
     encoding,
+    brandOverlay: effectiveBrandOverlay ?? null,
+    captionStyleExtended: effectiveCaptionExt ?? null,
+    platformTechnicalSpec: ir.video.platformTechnicalSpec ?? null,
+    creativeExceptions: input.creativeExceptions ?? null,
   }).sha256;
 
   return {
@@ -438,5 +480,8 @@ export async function buildValidatedRenderPlan(input: {
     audioAssetMap,
     allAssets,
     encoding,
+    ...(effectiveBrandOverlay ? { brandOverlay: effectiveBrandOverlay } : {}),
+    ...(effectiveCaptionExt ? { captionStyleExtended: effectiveCaptionExt } : {}),
+    ...(input.creativeExceptions ? { creativeExceptions: input.creativeExceptions } : {}),
   };
 }
